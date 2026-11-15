@@ -185,6 +185,8 @@ files are inspected and hashed. Relative paths and these portable fingerprints
 allow Windows and macOS to reuse the same collection database.
 Tag and proxy validation also saves timestamp-only changes after a matching hash,
 so subsequent checks can reuse the size-and-time fast path.
+Proxy records are validated when a proxy is about to be used, not while the
+database loads, so startup does not inspect every proxy file.
 
 For a Dropbox-synced collection, update Sprintboard on both computers before
 opening a schema-nine database. Keep images and the hidden `.sprintboard` folder

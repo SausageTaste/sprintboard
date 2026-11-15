@@ -1216,18 +1216,10 @@ public:
             incoming = std::move(chosen);
         } else
             analysis_local_[key] = local;
-        if (!incoming.proxy_path_.empty() &&
-            !validate_fingerprint(
-                sung::fromstr(incoming.proxy_path_),
-                incoming.proxy_size_,
-                incoming.proxy_modified_time_,
-                incoming.proxy_sha256_
-            )) {
-            incoming.proxy_path_.clear();
-            incoming.proxy_size_ = incoming.proxy_modified_time_ = 0;
-            incoming.proxy_sha256_.clear();
-            incoming.proxy_materialization_id_.clear();
-        }
+        // Proxy records are not validated here: that would stat, and possibly
+        // hash, one file per record before any scan can start, which is slow
+        // on high-latency mounts. proxy_materialization_current() validates
+        // the proxy against its file before the record is relied upon.
         tag_analyses_.insert_or_assign(key, std::move(incoming));
     }
 
