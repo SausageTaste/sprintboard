@@ -562,38 +562,39 @@ public:
         }
     };
 
-    using ResolvedPaths = std::unordered_map<std::string, Path>;
+    static Path without_trailing_separator(Path path) {
+        while (path.has_relative_path() && path.filename().empty())
+            path = path.parent_path();
+        return path;
+    }
 
-    static Path canonical_path(
-        const Path& path, ResolvedPaths* resolved = nullptr
-    ) {
-        const auto key = make_path_key(path);
-        if (resolved) {
-            const auto found = resolved->find(key);
-            if (found != resolved->end())
-                return found->second;
-        }
+    // Resolves symlinks and mounts with filesystem calls. Use it for roots
+    // only: paths below a root are derived from it lexically, the same way
+    // scans build physical paths, so loading or saving a record never costs a
+    // filesystem round trip per row. On high-latency mounts such as a WebDAV
+    // drive, per-row resolution delayed startup by tens of minutes.
+    static Path canonical_path(const Path& path) {
         std::error_code ec;
         auto result = fs::weakly_canonical(fs::absolute(path, ec), ec);
         if (ec)
             result = path.lexically_normal();
-        while (result.has_relative_path() && result.filename().empty())
-            result = result.parent_path();
-        if (resolved) {
-            resolved->insert_or_assign(key, result);
-            resolved->try_emplace(make_path_key(result), result);
-        }
-        return result;
+        return without_trailing_separator(std::move(result));
+    }
+
+    static Path normalized_path(const Path& path) {
+        std::error_code ec;
+        auto result = fs::absolute(path, ec);
+        if (ec)
+            result = path;
+        return without_trailing_separator(result.lexically_normal());
     }
 
     static std::optional<std::string> relative_path(
-        const Store& store,
-        const std::string& path,
-        ResolvedPaths* resolved = nullptr
+        const Store& store, const std::string& path
     ) {
         if (path.empty())
             return std::string{};
-        const auto absolute = canonical_path(sung::fromstr(path), resolved);
+        const auto absolute = normalized_path(sung::fromstr(path));
         auto part = absolute.begin();
         for (const auto& root_part : store.root_) {
             if (part == absolute.end() ||
@@ -610,11 +611,7 @@ public:
         return sung::tostr(relative);
     }
 
-    static bool restore_path(
-        const Store& store,
-        std::string& value,
-        ResolvedPaths* resolved = nullptr
-    ) {
+    static bool restore_path(const Store& store, std::string& value) {
         if (value.empty())
             return true;
         const auto relative = sung::fromstr(value);
@@ -625,21 +622,19 @@ public:
         for (const auto& part : relative)
             if (part == "..")
                 return false;
-        const auto absolute = canonical_path(store.root_ / relative, resolved);
-        if (!relative_path(store, sung::tostr(absolute), resolved))
+        const auto absolute = normalized_path(store.root_ / relative);
+        if (!relative_path(store, sung::tostr(absolute)))
             return false;
         value = sung::tostr(absolute);
         return true;
     }
 
-    Store* owner(
-        const std::string& path, ResolvedPaths* resolved = nullptr
-    ) const {
+    Store* owner(const std::string& path) const {
         Store* result = nullptr;
         size_t depth = 0;
         for (const auto& [key, store] : stores_) {
             if (store->active_ && key.size() > depth &&
-                relative_path(*store, path, resolved)) {
+                relative_path(*store, path)) {
                 result = store.get();
                 depth = key.size();
             }
@@ -750,24 +745,19 @@ public:
         return valid && !store.blocked_;
     }
 
-    void load_readonly_tags(
-        Store& store, const Path& path, ResolvedPaths* resolved
-    ) {
+    void load_readonly_tags(Store& store, const Path& path) {
         sqlite3* database = nullptr;
         if (sqlite3_open_v2(
                 tostr(path).c_str(), &database, SQLITE_OPEN_READONLY, nullptr
             ) == SQLITE_OK)
-            load_tag_analyses(
-                store, database, path != store.fallback_, false, resolved
-            );
+            load_tag_analyses(store, database, path != store.fallback_, false);
         if (database)
             sqlite3_close(database);
     }
 
     void reconcile_stores(const ServerConfigs& configs) {
-        // Resolutions are shared only within this preparation pass. Never
-        // retain them across scans: a symlink or mount may have changed.
-        ResolvedPaths resolved;
+        // Roots are resolved again on every pass: a symlink or mount may
+        // have changed since the previous one.
         std::set<std::string> roots;
         std::map<std::string, Path> root_paths;
         binding_roots_.clear();
@@ -823,7 +813,7 @@ public:
                 if (!inspect_database(*store, store->fallback_)) {
                     // A broken fallback must not hide readable primary
                     // tags.
-                    load_readonly_tags(*store, primary, &resolved);
+                    load_readonly_tags(*store, primary);
                     continue;
                 }
             }
@@ -845,21 +835,17 @@ public:
                 tostr(store->root_)
             );
             if (initial_load && store->database_)
-                load_metadata(*store, &resolved);
+                load_metadata(*store);
             // Merge primary then fallback exactly once. Readable tags
             // remain available even when neither database can be opened for
             // writing.
             for (const auto& path : {primary, store->fallback_}) {
                 if (path == store->path_ && store->database_) {
                     load_tag_analyses(
-                        *store,
-                        store->database_,
-                        path != store->fallback_,
-                        true,
-                        &resolved
+                        *store, store->database_, path != store->fallback_, true
                     );
                 } else if (initial_load) {
-                    load_readonly_tags(*store, path, &resolved);
+                    load_readonly_tags(*store, path);
                 }
             }
             std::println(
@@ -875,7 +861,7 @@ public:
                 // Reconcile readable local/fallback records into the
                 // selected store.
                 for (const auto& [path, item] : tag_analyses_)
-                    if (owner(path, &resolved) == store.get())
+                    if (owner(path) == store.get())
                         store->pending_tags_.try_emplace(path, item);
             }
         }
@@ -885,7 +871,7 @@ public:
                     continue;
                 store->dirty_ = true;
                 for (const auto& [path, item] : tag_analyses_)
-                    if (owner(path, &resolved) == store.get())
+                    if (owner(path) == store.get())
                         store->pending_tags_.try_emplace(path, item);
             }
             // Move uncommitted results too; never publish them before
@@ -893,7 +879,7 @@ public:
             for (auto& [key, store] : stores_) {
                 for (auto it = store->pending_tags_.begin();
                      it != store->pending_tags_.end();) {
-                    auto* destination = owner(it->first, &resolved);
+                    auto* destination = owner(it->first);
                     if (destination && destination != store.get()) {
                         destination->pending_tags_.insert_or_assign(
                             it->first, it->second
@@ -904,7 +890,7 @@ public:
                 }
             }
             std::erase_if(tag_analyses_, [&](const auto& entry) {
-                return owner(entry.first, &resolved) == nullptr;
+                return owner(entry.first) == nullptr;
             });
             root_keys_ = std::move(roots);
         }
@@ -1110,7 +1096,7 @@ public:
         }
     }
 
-    void load_metadata(Store& store, ResolvedPaths* resolved = nullptr) {
+    void load_metadata(Store& store) {
         auto* database_ = store.database_;
         if (!database_)
             return;
@@ -1167,8 +1153,8 @@ public:
                 metadata.prompts_.clear();
             }
             if (!metadata.physical_path_.empty() &&
-                restore_path(store, metadata.physical_path_, resolved) &&
-                owner(metadata.physical_path_, resolved) == &store)
+                restore_path(store, metadata.physical_path_) &&
+                owner(metadata.physical_path_) == &store)
                 metadata_.try_emplace(
                     metadata.physical_path_, std::move(metadata)
                 );
@@ -1246,11 +1232,7 @@ public:
     }
 
     void load_tag_analyses(
-        Store& store,
-        sqlite3* database_,
-        bool local,
-        bool track,
-        ResolvedPaths* resolved = nullptr
+        Store& store, sqlite3* database_, bool local, bool track
     ) {
         if (!database_)
             return;
@@ -1360,10 +1342,9 @@ public:
                   &analysis.input_path_,
                   &analysis.attempt_input_path_,
                   &analysis.proxy_path_})
-                valid = restore_path(store, *path, resolved) && valid;
+                valid = restore_path(store, *path) && valid;
             if (valid) {
-                // restore_path already canonicalized and checked
-                // containment.
+                // restore_path already normalized and checked containment.
                 const auto physical = fromstr(analysis.logical_path_);
                 analysis.logical_path_ = make_path_key(
                     sprintboard_proxy_source_path(physical).value_or(physical)

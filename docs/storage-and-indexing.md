@@ -162,8 +162,9 @@ stays ready through later periodic scans. `recent_ready` means the five-day star
 results are available while the full reconciliation is still pending or running.
 `loading_cache` identifies database validation and restoration before content
 scanning. The server logs this phase separately. Each saved tag database is read
-once per load, with filesystem path resolutions reused within that preparation
-pass and discarded afterwards.
+once per load. Each root is resolved once per preparation pass; stored relative
+paths are joined to it without per-record filesystem calls, which keeps loading
+fast on high-latency mounts such as WebDAV drives.
 The gallery polls every two seconds until ready (five seconds after failures).
 The status response also includes an index `generation`; the gallery checks it
 while open to pick up completed discovery and content scans. List requests use
