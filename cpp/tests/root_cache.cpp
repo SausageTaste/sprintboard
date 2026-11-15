@@ -740,6 +740,12 @@ namespace {
                 "does not create sidecars from SQLite analysis"
             );
             fs::remove(moved_image);
+            index.refresh(moved_configs);
+            require(
+                scalar(moved, "SELECT COUNT(*) FROM image_tag_analysis;") ==
+                    "1",
+                "a remaining proxy keeps the analysis of a deleted source"
+            );
             fs::remove(moved_proxy);
             index.remove_api_path("/img/a/" + sung::tostr(proxy.filename()));
             index.refresh(moved_configs);
@@ -747,6 +753,29 @@ namespace {
                 scalar(moved, "SELECT COUNT(*) FROM image_tag_analysis;") ==
                     "0",
                 "deletion updates owning analysis store"
+            );
+        }
+        copy_image(fixture, moved_image);
+        copy_image(fixture, moved_proxy);
+        fs::copy_file(
+            backup, database_path(moved), fs::copy_options::overwrite_existing
+        );
+        {
+            sung::ImageIndex index;
+            index.refresh(configs_for(moved, fallback));
+            require(
+                index.tag_analysis(moved_image).has_value(),
+                "a listed image keeps its analysis"
+            );
+            fs::remove(moved_image);
+            fs::remove(moved_proxy);
+            index.refresh(configs_for(moved, fallback));
+            require(
+                !index.tag_analysis(moved_image).has_value() &&
+                    scalar(moved, "SELECT COUNT(*) FROM image_tag_analysis;") ==
+                        "0",
+                "a scan removes analyses of images deleted outside "
+                "Sprintboard"
             );
         }
     }

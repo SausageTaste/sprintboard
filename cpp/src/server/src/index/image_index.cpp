@@ -395,6 +395,9 @@ namespace {
         bool reused_ = false;
         bool needs_persist_ = false;
         CachedMetadata metadata_;
+        std::optional<sung::FileFingerprint> fingerprint_;
+        std::string logical_path_;
+        std::optional<sung::FileFingerprint> tag_input_fingerprint_;
     };
 
     // Pure/side-effect-free so it is safe to call concurrently across files:
@@ -418,6 +421,7 @@ namespace {
             probe.stat_failed_ = true;
             return probe;
         }
+        probe.fingerprint_ = *fingerprint;
         const auto size = fingerprint->size_;
         const auto modified = fingerprint->modified_time_;
 
@@ -2969,13 +2973,32 @@ public:
                                 if (source != proxy_sources.end())
                                     sort_time_source = &source->second;
                             }
-                            probes[i] = probe_file(
+                            auto& probe = probes[i];
+                            probe = probe_file(
                                 physical_files[i],
                                 paired_sources.contains(path_key) ||
                                     stale_proxies.contains(path_key),
                                 sort_time_source,
                                 existing
                             );
+                            if (probe.shadowed_ || probe.stat_failed_ ||
+                                !probe.metadata_.eligible_)
+                                continue;
+                            // Entry construction below is serial, so its
+                            // filesystem work happens here in parallel.
+                            probe.logical_path_ =
+                                sung::detail::logical_image_key(
+                                    physical_files[i]
+                                );
+                            const auto source = proxy_sources.find(path_key);
+                            if (source == proxy_sources.end())
+                                probe.tag_input_fingerprint_ =
+                                    probe.fingerprint_;
+                            else if (
+                                const auto fingerprint =
+                                    sung::fingerprint_file(source->second)
+                            )
+                                probe.tag_input_fingerprint_ = *fingerprint;
                         }
                     }
                 );
@@ -3019,13 +3042,12 @@ public:
                 entry.info_.sort_time_ns_ = metadata.sort_time_ns_;
                 entry.model_ = metadata.model_;
                 entry.prompts_ = metadata.prompts_;
-                entry.logical_path_ =
-                    sung::detail::logical_image_key(physical_path);
+                entry.logical_path_ = probe.logical_path_;
                 const auto tag_input = proxy_source != proxy_sources.end()
                                            ? proxy_source->second
                                            : physical_path;
                 entry.tag_input_path_ = sung::tostr(tag_input);
-                const auto tag_fingerprint = sung::fingerprint_file(tag_input);
+                const auto& tag_fingerprint = probe.tag_input_fingerprint_;
                 if (tag_fingerprint) {
                     entry.tag_input_size_ = tag_fingerprint->size_;
                     entry.tag_input_modified_time_ =
@@ -3038,7 +3060,15 @@ public:
             }
             result.available_ = true;
         }
-        std::unordered_set<std::string> absent_tags;
+        // A tagged image whose source or proxy this scan just listed is
+        // present. Only the rest need filesystem confirmation, and those
+        // checks run in parallel.
+        std::unordered_set<std::string> listed;
+        for (const auto& [name, result] : results)
+            if (result.available_)
+                for (const auto& path : result.physical_files_)
+                    listed.insert(make_path_key(path));
+        std::vector<std::string> unlisted_tags;
         for (const auto& path : tag_paths) {
             const auto source = fromstr(path);
             const auto directory = source.parent_path();
@@ -3047,16 +3077,29 @@ public:
                 selected |= result.available_ &&
                             within(directory, result.root_) &&
                             scope_contents(directory, result.root_);
-            if (!selected)
-                continue;
-            std::error_code source_error, proxy_error;
-            const bool source_exists = fs::exists(source, source_error);
-            const bool proxy_exists =
-                fs::exists(make_sprintboard_proxy_path(source), proxy_error);
-            if (!source_error && !proxy_error && !source_exists &&
-                !proxy_exists)
-                absent_tags.insert(path);
+            if (selected && !listed.contains(make_path_key(source)) &&
+                !listed.contains(
+                    make_path_key(make_sprintboard_proxy_path(source))
+                ))
+                unlisted_tags.push_back(path);
         }
+        std::vector<char> absent(unlisted_tags.size(), 0);
+        arena.execute([&] {
+            tbb::parallel_for(size_t{0}, unlisted_tags.size(), [&](size_t i) {
+                const auto source = fromstr(unlisted_tags[i]);
+                std::error_code source_error, proxy_error;
+                const bool source_exists = fs::exists(source, source_error);
+                const bool proxy_exists = fs::exists(
+                    make_sprintboard_proxy_path(source), proxy_error
+                );
+                absent[i] = !source_error && !proxy_error && !source_exists &&
+                            !proxy_exists;
+            });
+        });
+        std::unordered_set<std::string> absent_tags;
+        for (size_t i = 0; i < unlisted_tags.size(); ++i)
+            if (absent[i])
+                absent_tags.insert(unlisted_tags[i]);
         if (scan_observer_)
             scan_observer_(
                 folder.empty() ? (date.empty() ? "full" : "recent") : "visit"
