@@ -1152,7 +1152,9 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
                         return;
                     }
 
-                    if (e.key === "Delete") {
+                    // Mac keyboards label Backspace as "delete" and lack a
+                    // forward Delete key.
+                    if (e.key === "Delete" || e.key === "Backspace") {
                         e.preventDefault();
                         deleteCurrentImage(pswp);
                     }
