@@ -73,6 +73,14 @@ Alongside the one-time startup full scan, indexing uses three recurring tasks:
   while other eligible folders can proceed. Content probing uses at most four
   concurrent probes per visit scan. Shallow scans also replace the immediate
   folder list, so deleted child folders disappear when their parent is visited.
+  Shallow and recursive visits run on separate workers, so a long subtree scan
+  does not delay opening a single folder. A visit that cannot list its folder or
+  read some of its files retries after two seconds, doubling the delay each time,
+  until the delay would reach the minimum interval.
+
+Any scan that cannot read a listed file, for example because the storage driver
+is temporarily out of resources, keeps that image's previous entry and logs a
+warning with the number of such files.
 
 The open gallery requests a visit every 15 seconds, even when the index has not
 changed. These requests do not replace the loaded pages. Index updates trigger
