@@ -19,6 +19,32 @@ namespace {
 
 int main() {
     {
+        sung::ServerConfigs configs;
+        configs.fill_default();
+        if (!check(
+                configs.log_dir_ == "logs" && configs.log_retention_days_ == 30,
+                "log files default to logs/ with 30 days of retention"
+            ))
+            return 1;
+        configs.import_json({{"log_dir", ""}, {"log_retention_days", 0}});
+        const auto exported = configs.export_json();
+        if (!check(
+                configs.log_dir_.empty() && configs.log_retention_days_ == 0 &&
+                    exported.at("log_dir") == "" &&
+                    exported.at("log_retention_days") == 0,
+                "log settings import and export"
+            ))
+            return 1;
+        bool rejected = false;
+        try {
+            configs.import_json({{"log_retention_days", -1}});
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        if (!check(rejected, "rejects negative log retention"))
+            return 1;
+    }
+    {
         sung::ServerConfigs defaults;
         defaults.fill_default();
         if (!check(

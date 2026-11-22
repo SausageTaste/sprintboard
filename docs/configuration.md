@@ -23,6 +23,8 @@ working directory. In JSON, write Windows backslashes as `\\`.
   "tagger_poll_interval_seconds": 30.0,
   "image_index_folder_discovery_interval_seconds": 300.0,
   "image_index_visit_refresh_interval_seconds": 60.0,
+  "log_dir": "logs",
+  "log_retention_days": 30,
   "dir_bindings": {
     "example": {
       "local_dir": "./fixtures/images"
@@ -71,6 +73,20 @@ These settings reload automatically.
 Scan intervals must be finite and at least one second, except that the date-scan
 interval also accepts `0`. They reload without restarting. See
 [indexing behavior](storage-and-indexing.md#indexing-and-refresh) for how they work.
+
+## Logging
+
+The server logs to the console with a timestamp and level on each line, and
+also appends each line to a file per day named `sprintboard-YYYY-MM-DD.log`.
+File lines also name the source file and line that logged them. A new file
+starts at local midnight. These settings reload automatically.
+
+| Key | Description |
+| --- | --- |
+|`log_dir` |Directory for daily log files (default: `logs`). Relative paths resolve against the server working directory. On Windows, use a path with only ASCII characters. Set `""` to disable log files. |
+|`log_retention_days` |Number of daily files to keep, including today's (default: `30`). Older `sprintboard-YYYY-MM-DD.log` files in `log_dir` are deleted at startup and at each midnight rotation. Set `0` to keep every file. |
+
+Lines logged before the configuration loads appear only on the console.
 
 ## Older configurations
 

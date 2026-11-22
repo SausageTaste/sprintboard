@@ -18,6 +18,7 @@
 #include "response/img_list.hpp"
 #include "source_image.hpp"
 #include "sung/auxiliary/filesys.hpp"
+#include "sung/auxiliary/log.hpp"
 #include "sung/auxiliary/server_configs.hpp"
 #include "task/img_walker.hpp"
 #include "util/task.hpp"
@@ -184,11 +185,22 @@ namespace {
 
 
 int main() {
+    sung::init_logging();
+
     sung::ServerConfigManager server_configs{ "server_configs.json" };
     if (!server_configs.is_ready()) {
         std::println("Cannot initialize server configs. Exiting.");
         return 1;
     }
+    // Relative log directories resolve against the working directory.
+    // Reapplied after each config reload; unchanged settings are a no-op.
+    const auto apply_log_settings = [&server_configs]() {
+        const auto configs = server_configs.get();
+        sung::configure_log_file(
+            sung::fromstr(configs->log_dir_), configs->log_retention_days_
+        );
+    };
+    apply_log_settings();
 
     sung::ImageIndex image_index;
     image_index.initialize(server_configs.get());
@@ -203,7 +215,13 @@ int main() {
     auto power_req = std::make_shared<::PowerRequestTask>();
     tasks.add_periodic_task(power_req, 3.0);
 
-    tasks.add_periodic_task([&server_configs]() { server_configs.tick(); }, 1);
+    tasks.add_periodic_task(
+        [&server_configs, &apply_log_settings]() {
+            server_configs.tick();
+            apply_log_settings();
+        },
+        1
+    );
 
     tasks.add_periodic_task(
         sung::create_img_walker_task(

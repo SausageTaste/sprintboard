@@ -140,6 +140,8 @@ namespace sung {
         image_index_folder_discovery_interval_seconds_ = 300;
         image_index_folder_poll_interval_seconds_ = 5;
         image_index_visit_refresh_interval_seconds_ = 60;
+        log_dir_ = "logs";
+        log_retention_days_ = 30;
 
         avif_pix_format_ = ServerConfigs::AvifPixelFormat::yuv444;
         avif_quality_ = 70.0;
@@ -314,6 +316,11 @@ namespace sung {
                 "and at least 1"
             );
 
+        log_dir_ = try_get(json_data, "log_dir", std::string{"logs"});
+        log_retention_days_ = try_get(json_data, "log_retention_days", 30);
+        if (log_retention_days_ < 0)
+            throw std::runtime_error("log_retention_days must be at least 0");
+
         try {
             const auto pix_format_str = try_get(
                 json_data, "avif_pix_format", std::string()
@@ -394,6 +401,8 @@ namespace sung {
             image_index_folder_poll_interval_seconds_;
         output["image_index_visit_refresh_interval_seconds"] =
             image_index_visit_refresh_interval_seconds_;
+        output["log_dir"] = log_dir_;
+        output["log_retention_days"] = log_retention_days_;
 
         output["avif_pix_format"] = ::tostr(avif_pix_format_);
         output["avif_quality"] = avif_quality_;

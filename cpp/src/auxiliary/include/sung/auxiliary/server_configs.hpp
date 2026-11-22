@@ -86,6 +86,11 @@ namespace sung {
         double image_index_folder_poll_interval_seconds_ = 5;
         double image_index_visit_refresh_interval_seconds_ = 60;
 
+        // Daily log files; an empty directory disables them, and zero
+        // retention keeps every file.
+        std::string log_dir_ = "logs";
+        int log_retention_days_ = 30;
+
         // AVIF encoding settings
         AvifPixelFormat avif_pix_format_;
         double avif_quality_;
