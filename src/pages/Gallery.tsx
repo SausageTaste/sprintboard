@@ -91,6 +91,36 @@ type ImageDimensions = {
 
 const NO_SAFE_AREA_INSETS: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
+type ViewerPoint = { x: number; y: number };
+
+type ViewerZoomLevels = {
+    elementSize: ViewerPoint | null;
+    panAreaSize: ViewerPoint | null;
+    fit: number;
+    fill: number;
+};
+
+// PhotoSwipe's built-in "fit" and "fill" levels never exceed 1, so images
+// smaller than the viewport (common on desktop displays) stay at native
+// size. Scale them up to the viewport as well.
+function viewportZoomRatios(zoomLevel: ViewerZoomLevels): ViewerPoint | null {
+    const { elementSize, panAreaSize } = zoomLevel;
+    if (!elementSize || !panAreaSize || !elementSize.x || !elementSize.y)
+        return null;
+
+    return { x: panAreaSize.x / elementSize.x, y: panAreaSize.y / elementSize.y };
+}
+
+function fitZoomLevel(zoomLevel: ViewerZoomLevels): number {
+    const ratios = viewportZoomRatios(zoomLevel);
+    return ratios ? Math.min(ratios.x, ratios.y) : zoomLevel.fit;
+}
+
+function fillZoomLevel(zoomLevel: ViewerZoomLevels): number {
+    const ratios = viewportZoomRatios(zoomLevel);
+    return ratios ? Math.max(ratios.x, ratios.y) : zoomLevel.fill;
+}
+
 function usesIPhoneDocumentViewportWorkaround(): boolean {
     return /iPhone/i.test(window.navigator.userAgent)
         && window.matchMedia("(display-mode: browser)").matches;
@@ -1278,18 +1308,8 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
             };
         });
 
-        lbOptions.initialZoomLevel = settings.fillScreen
-            ? (zoomLevel) => {
-                if (!zoomLevel.elementSize || !zoomLevel.panAreaSize)
-                    return zoomLevel.fill;
-
-                return Math.max(
-                    zoomLevel.panAreaSize.x / zoomLevel.elementSize.x,
-                    zoomLevel.panAreaSize.y / zoomLevel.elementSize.y,
-                );
-            }
-            : "fit";
-        lbOptions.secondaryZoomLevel = settings.fillScreen ? "fit" : "fill";
+        lbOptions.initialZoomLevel = settings.fillScreen ? fillZoomLevel : fitZoomLevel;
+        lbOptions.secondaryZoomLevel = settings.fillScreen ? fitZoomLevel : fillZoomLevel;
         lbOptions.mainClass = settings.edgeToEdge ? "pswp--edge-to-edge" : "";
         lbOptions.paddingFn = () => settings.edgeToEdge
             ? NO_SAFE_AREA_INSETS
