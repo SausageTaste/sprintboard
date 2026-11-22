@@ -136,6 +136,18 @@ function toLightboxSlides(
     });
 }
 
+// Letter for a keyboard shortcut, lowercased. Prefers the typed character so
+// the shortcut follows the key's label on Latin layouts such as AZERTY or
+// Dvorak. Falls back to the physical key when an input source produces a
+// non-Latin character (e.g. Korean "ㅇ" for D).
+function shortcutLetter(e: KeyboardEvent): string | null {
+    if (/^[a-z]$/i.test(e.key))
+        return e.key.toLowerCase();
+
+    const match = /^Key([A-Z])$/.exec(e.code);
+    return match ? match[1].toLowerCase() : null;
+}
+
 function usesIPhoneDocumentViewportWorkaround(): boolean {
     return /iPhone/i.test(window.navigator.userAgent)
         && window.matchMedia("(display-mode: browser)").matches;
@@ -1152,22 +1164,30 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
                         return;
                     }
 
+                    const letter = shortcutLetter(e);
+                    const command = e.ctrlKey || e.metaKey;
+                    const plain = !command && !e.altKey;
+
                     // Mac keyboards label Backspace as "delete" and lack a
                     // forward Delete key.
                     if (e.key === "Delete" || e.key === "Backspace") {
                         e.preventDefault();
                         deleteCurrentImage(pswp);
                     }
-                    else if (e.key === "d" || e.key === "D") {
+                    else if ((plain && letter === "d") || (command && !e.altKey && letter === "s")) {
+                        // Also suppresses the browser's save-page dialog on
+                        // auto-repeat, without downloading again.
                         e.preventDefault();
-                        const i = pswp.currIndex;
-                        const it = imgItemsRef.current[i];
+                        if (e.repeat)
+                            return;
+                        const it = imgItemsRef.current[pswp.currIndex];
                         if (it)
                             downloadImage(it.src);
                     }
-                    else if (e.key === "i" || e.key === "I") {
+                    else if (plain && letter === "i") {
                         e.preventDefault();
-                        openDetailsPage(pswp.currIndex);
+                        if (!e.repeat)
+                            openDetailsPage(pswp.currIndex);
                     }
                 };
 
