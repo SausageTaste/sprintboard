@@ -2638,8 +2638,11 @@ public:
         );
     }
 
+    // Shallow and recursive visits run on separate workers, so a long
+    // subtree scan cannot delay opening a single folder.
     void refresh_next_visit(
-        const std::shared_ptr<const ServerConfigs>& configs
+        const std::shared_ptr<const ServerConfigs>& configs,
+        const bool recursive_worker
     ) {
         std::string directory;
         bool recursive = false;
@@ -2654,7 +2657,8 @@ public:
                 visits_.pop_front();
                 const auto& pending = pending_visits_.at(candidate);
                 const auto last = visited_at_.find(candidate);
-                if (now < pending.retry_at_ ||
+                if (pending.recursive_ != recursive_worker ||
+                    now < pending.retry_at_ ||
                     (last != visited_at_.end() &&
                      std::chrono::duration<double>(now - last->second).count() <
                          configs
@@ -4367,6 +4371,7 @@ namespace sung {
               &auto_recent_thread_,
               &auto_discovery_thread_,
               &auto_visit_thread_,
+              &auto_recursive_visit_thread_,
               &auto_folder_poll_thread_,
               &auto_new_folder_thread_})
             if (worker->joinable())
@@ -4621,9 +4626,14 @@ namespace sung {
             });
         auto_visit_thread_ = launch("visit", [this, configs_provider] {
             impl_->flush_pending_removals();
-            impl_->refresh_next_visit(configs_provider());
+            impl_->refresh_next_visit(configs_provider(), false);
             return false;
         });
+        auto_recursive_visit_thread_ =
+            launch("recursive visit", [this, configs_provider] {
+                impl_->refresh_next_visit(configs_provider(), true);
+                return false;
+            });
     }
 
     void ImageIndex::start_auto_tagging(

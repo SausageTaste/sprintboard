@@ -592,6 +592,46 @@ int main() {
                 );
         }
         {
+            const auto root = temp / "visit-workers";
+            const auto opened = root / "opened";
+            fs::create_directories(opened);
+            fs::copy_file(fixture, opened / "before.avif");
+            auto configs = std::make_shared<sung::ServerConfigs>();
+            configs->fill_default();
+            configs->dir_bindings_.clear();
+            configs->dir_bindings_["test"].local_dir_ = root;
+            configs->cache_dir_ = sung::tostr(temp / "visit-workers-cache");
+            configs->tagger_enabled_ = false;
+            configs->image_index_date_refresh_interval_seconds_ = 0;
+            configs->image_index_folder_discovery_interval_seconds_ = 3600;
+            std::unique_ptr<sung::ImageIndex> index;
+            PausedScan paused{"visit"};
+            index = sung::ImageIndexTestAccess::make([&](auto kind) {
+                paused.observe(kind);
+            });
+            index->initialize(configs);
+            paused.shutdown_ = [&] { index.reset(); };
+            index->start_auto_refresh([configs] { return configs; });
+            paused.start([&] {
+                index->visit_page(
+                    sung::fromstr("test"), nlohmann::json::object(), true
+                );
+            });
+            fs::copy_file(fixture, opened / "opened.avif");
+            index->visit_page(
+                sung::fromstr("test/opened"), nlohmann::json::object()
+            );
+            const auto deadline = std::chrono::steady_clock::now() + 5s;
+            while (!contains(*index, "opened.avif") &&
+                   std::chrono::steady_clock::now() < deadline)
+                std::this_thread::sleep_for(10ms);
+            require(
+                contains(*index, "opened.avif"),
+                "a shallow visit runs while a recursive visit is in progress"
+            );
+            paused.finish();
+        }
+        {
             const auto root = temp / "unreadable";
             const auto folder = root / "2026-11-07";
             const auto kept = folder / "kept.avif";
