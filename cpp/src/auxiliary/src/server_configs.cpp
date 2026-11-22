@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
-#include <print>
+
+#include <spdlog/spdlog.h>
 
 #include "sung/auxiliary/err_str.hpp"
 
@@ -79,7 +80,7 @@ namespace {
     ) {
         std::ifstream ifs(path);
         if (ifs) {
-            std::println(
+            SPDLOG_INFO(
                 "Loading server configs from file: {}",
                 sung::tostr(sung::fs::absolute(path))
             );
@@ -237,7 +238,7 @@ namespace sung {
                                                           .at("avif_pix_format")
                                                           .get<std::string>());
                     } catch (const std::exception& e) {
-                        std::println(
+                        SPDLOG_WARN(
                             "Invalid value for `avif_pix_format` in binding "
                             "'{}': {}",
                             it.key(),
@@ -327,7 +328,7 @@ namespace sung {
             );
             avif_pix_format_ = ::fromstr_avif_pix_format(pix_format_str);
         } catch (const std::exception& e) {
-            std::println("Invalid value for `avif_pix_format`: {}", e.what());
+            SPDLOG_WARN("Invalid value for `avif_pix_format`: {}", e.what());
             avif_pix_format_ = sung::ServerConfigs::AvifPixelFormat::yuv444;
         }
 
@@ -438,7 +439,7 @@ namespace sung {
             );
 
             if (!res) {
-                std::println(
+                SPDLOG_ERROR(
                     "Failed to load/create server configs: {}", res.error()
                 );
                 return;
@@ -448,7 +449,7 @@ namespace sung {
             this->update_last_write_time();
         } else {
             if (!sung::fs::exists(config_path_)) {
-                std::println(
+                SPDLOG_INFO(
                     "Config file not found. Creating new one at: {}",
                     sung::tostr(sung::fs::absolute(config_path_))
                 );
@@ -470,7 +471,7 @@ namespace sung {
                 );
 
                 if (!res) {
-                    std::println(
+                    SPDLOG_WARN(
                         "Failed to reload server configs: {}", res.error()
                     );
                     // Need not to load broken file again and again
@@ -480,7 +481,7 @@ namespace sung {
 
                 configs_.store(std::move(configs));
                 this->update_last_write_time();
-                std::println("Server configs reloaded from file.");
+                SPDLOG_INFO("Server configs reloaded from file.");
             }
         }
 
@@ -496,7 +497,7 @@ namespace sung {
             ofs.close();
             this->update_last_write_time();
         } else {
-            std::println(
+            SPDLOG_ERROR(
                 "Failed to create config file: {}", sung::tostr(config_path_)
             );
         }

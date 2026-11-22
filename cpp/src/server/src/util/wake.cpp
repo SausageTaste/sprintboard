@@ -1,8 +1,9 @@
 #include "util/wake.hpp"
 
 #include <optional>
-#include <print>
 #include <string_view>
+
+#include <spdlog/spdlog.h>
 
 #ifdef _WIN32
     #include <windows.h>
@@ -251,11 +252,11 @@ namespace sung {
         if (edge_type == sung::EdgeDetector::Type::rising) {
             power_req_.set_system_required();
             // power_req_.set_display_required();
-            std::println("System wake requested");
+            SPDLOG_INFO("System wake requested");
         } else if (edge_type == sung::EdgeDetector::Type::falling) {
             power_req_.clear_system_required();
             // power_req_.clear_display_required();
-            std::println("System wake released");
+            SPDLOG_INFO("System wake released");
         }
     }
 

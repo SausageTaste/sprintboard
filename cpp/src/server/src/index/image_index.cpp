@@ -8,7 +8,6 @@
 #include <deque>
 #include <limits>
 #include <mutex>
-#include <print>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -17,6 +16,7 @@
 
 #include <absl/strings/ascii.h>
 #include <openssl/evp.h>
+#include <spdlog/spdlog.h>
 #include <sqlite3.h>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -521,7 +521,7 @@ namespace {
         if (result == SQLITE_OK)
             return true;
 
-        std::println(
+        SPDLOG_ERROR(
             "ImageIndex: SQLite error: {}", error ? error : "unknown error"
         );
         sqlite3_free(error);
@@ -736,7 +736,7 @@ public:
         sqlite3_close(db);
         if (!valid) {
             store.blocked_ = true;
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Preserving incompatible or corrupt database "
                 "{}; "
                 "tagging is disabled for {} until it is repaired or opened "
@@ -808,7 +808,7 @@ public:
                 store->root_ / ".sprintboard" / "image-index.sqlite3";
             sung::MonotonicRealtimeTimer load_timer;
             if (initial_load) {
-                std::println(
+                SPDLOG_INFO(
                     "ImageIndex: Checking cached database for {}...",
                     sung::tostr(store->root_)
                 );
@@ -828,13 +828,13 @@ public:
                 open_database(*store, initial_load);
             }
             store->healthy_ = store->database_ != nullptr;
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Root {} database: {}",
                 key,
                 store->database_ ? sung::tostr(store->path_)
                                  : "unavailable (browsing only)"
             );
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Loading cached metadata and tags for {}...",
                 tostr(store->root_)
             );
@@ -852,7 +852,7 @@ public:
                     load_readonly_tags(*store, path);
                 }
             }
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Loaded cached metadata and tags for {} in "
                 "{:.3f} "
                 "seconds.",
@@ -923,7 +923,7 @@ public:
         if (!parent.empty())
             fs::create_directories(parent, ec);
         if (ec) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Cannot create cache directory: {}. Using "
                 "memory "
                 "only.",
@@ -939,7 +939,7 @@ public:
                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
                 nullptr
             ) != SQLITE_OK) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Cannot open '{}': {}. Using memory only.",
                 path_str,
                 database_ ? sqlite3_errmsg(database_) : "unknown error"
@@ -1041,7 +1041,7 @@ public:
                 database_, "DROP TABLE IF EXISTS image_metadata;"
             );
             if (success)
-                std::println(
+                SPDLOG_INFO(
                     "ImageIndex: Upgrading to portable metadata "
                     "fingerprints; "
                     "rebuilding image metadata once (saved tags are "
@@ -1117,7 +1117,7 @@ public:
                 &statement,
                 nullptr
             ) != SQLITE_OK) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Cannot load cache: {}", sqlite3_errmsg(database_)
             );
             return;
@@ -1249,7 +1249,7 @@ public:
             "FROM image_tag_analysis;";
         if (sqlite3_prepare_v2(database_, query, -1, &statement, nullptr) !=
             SQLITE_OK) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Cannot load tag cache: {}",
                 sqlite3_errmsg(database_)
             );
@@ -1290,7 +1290,7 @@ public:
                     analysis.searchable_tags_ =
                         sung::searchable_tags_from_analysis(analysis.analysis_);
                 } catch (const std::exception&) {
-                    std::println(
+                    SPDLOG_WARN(
                         "ImageIndex: Preserving an unreadable tag record "
                         "in "
                         "{}.",
@@ -1356,7 +1356,7 @@ public:
                     store.persisted_tags_[analysis.logical_path_] = stored_key;
                 merge_analysis(analysis, local);
             } else {
-                std::println(
+                SPDLOG_WARN(
                     "ImageIndex: Ignoring invalid relative tag paths in "
                     "{}; "
                     "preserving the stored row.",
@@ -1751,7 +1751,7 @@ public:
                                     !store->pending_tags_.empty() ||
                                     !store->deleted_tags_.empty();
                 if (paused != store->paused_) {
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageTagger: {} tagging for root {}.",
                         paused ? "Pausing" : "Resuming",
                         key
@@ -2106,14 +2106,14 @@ public:
                     }
                 }
                 if (timer.elapsed() >= 1)
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageIndex: Storage batch {} took {:.3f} seconds.",
                         batch.sequence_,
                         timer.elapsed()
                     );
             } catch (const std::exception& error) {
                 failed = true;
-                std::println(
+                SPDLOG_ERROR(
                     "ImageIndex: Storage batch failed: {}", error.what()
                 );
             }
@@ -2140,15 +2140,14 @@ public:
                 retry.reset();
                 retry_at = std::chrono::steady_clock::time_point::max();
                 if (failures)
-                    std::println("ImageIndex: Storage recovered.");
+                    SPDLOG_INFO("ImageIndex: Storage recovered.");
                 failures = 0;
             }
             if (stopping) {
                 std::lock_guard lock{storage_mutex_};
                 if (storage_batches_.empty()) {
                     if (failed)
-                        std::println(
-                            stderr,
+                        SPDLOG_ERROR(
                             "ImageIndex: Pending storage work could not be "
                             "saved at shutdown."
                         );
@@ -2174,7 +2173,7 @@ public:
         stats.folders_available_ = cached->folders_.size();
         stats.elapsed_seconds_ = timer.elapsed();
         snapshots_.store(std::move(cached));
-        std::println(
+        SPDLOG_INFO(
             "ImageIndex: Restored {} images and {} folders in {:.3f} seconds; "
             "reconciliation pending.",
             stats.images_available_,
@@ -2299,7 +2298,7 @@ public:
                 if (before == after) {
                     transaction.unlock();
                     if (timer.elapsed() >= 1)
-                        std::println(
+                        SPDLOG_INFO(
                             "ImageIndex: Folder poll of {} took {:.3f} "
                             "seconds.",
                             parent,
@@ -2320,7 +2319,7 @@ public:
                 }
                 store_snapshot(std::move(next));
                 transaction.unlock();
-                std::println(
+                SPDLOG_INFO(
                     "ImageIndex: Folder poll updated {} ({} children) in "
                     "{:.3f} seconds.",
                     parent,
@@ -2457,7 +2456,7 @@ public:
                     it.increment(error);
             }
             if (error) {
-                std::println(
+                SPDLOG_WARN(
                     "ImageIndex: Folder discovery preserving {}: {}",
                     name,
                     error.message()
@@ -2667,7 +2666,7 @@ public:
                     interval_wait =
                         std::clamp(interval - since_scan + waited, 0.0, waited);
                 }
-                std::println(
+                SPDLOG_INFO(
                     "ImageIndex: Visit to {} queued {:.1f}s ({:.1f}s held by "
                     "the visit interval, {} other visits pending).",
                     directory,
@@ -2683,7 +2682,7 @@ public:
         try {
             refresh_folder(configs, fromstr(directory), recursive, false);
         } catch (const std::exception& error) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Visit refresh failed for {}: {}",
                 directory,
                 error.what()
@@ -2789,19 +2788,19 @@ public:
             tag_paths.push_back(path);
         transaction.begin_observations();
         if (!folder.empty()) {
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Scanning visited {} {}...",
                 recursive ? "subtree" : "folder",
                 tostr(folder)
             );
         } else if (!date.empty()) {
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Scanning date folders from {} through {}...",
                 date.first_,
                 date.last_
             );
         } else {
-            std::println(
+            SPDLOG_INFO(
                 "ImageIndex: Reconciling the library in the background..."
             );
         }
@@ -2821,7 +2820,7 @@ public:
             result.selected_ = true;
             std::error_code ec;
             if (!fs::is_directory(root, ec) || ec) {
-                std::println(
+                SPDLOG_WARN(
                     "ImageIndex: Root unavailable, preserving previous "
                     "snapshot: {} ({})",
                     tostr(root),
@@ -2905,7 +2904,7 @@ public:
             }
 
             if (scan_failed) {
-                std::println(
+                SPDLOG_WARN(
                     "ImageIndex: Scan failed, preserving previous snapshot "
                     "for: {} ({} at {}: {} [{}:{}])",
                     sung::tostr(root),
@@ -3306,7 +3305,7 @@ public:
 
                 const auto& metadata = probe.metadata_;
                 if (initial_refresh && stats.files_scanned_ % 1000 == 0) {
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageIndex: Validated {} files ({} reused, {} "
                         "indexed)...",
                         stats.files_scanned_,
@@ -3357,7 +3356,7 @@ public:
                     continue;
                 }
                 if (!erase_tag_analysis(it->first)) {
-                    std::println(
+                    SPDLOG_ERROR(
                         "ImageIndex: Failed to remove stale tag analysis for "
                         "{}",
                         it->first
@@ -3463,7 +3462,7 @@ public:
             snapshot_writer_->wait(snapshot_ticket);
 
         // Scan counts cover only this scope; availability is index-wide.
-        std::println(
+        SPDLOG_INFO(
             "ImageIndex ({}): {} files scanned ({} reused, {} indexed, {} "
             "removed) in {:.3f} seconds; index has {} images, {} folders",
             !folder.empty() ? tostr(folder)
@@ -3504,7 +3503,7 @@ public:
             tagger_endpoint_ = endpoint;
             if (!fetched) {
                 tagger_info_.reset();
-                std::println(
+                SPDLOG_WARN(
                     "ImageTagger: Service unavailable at {}:{}: {}",
                     endpoint.first,
                     endpoint.second,
@@ -3640,7 +3639,7 @@ public:
 
             const auto results = client.analyze(paths, info->fingerprint_);
             if (!results) {
-                std::println(
+                SPDLOG_WARN(
                     "ImageTagger: Batch request failed: {}", results.error()
                 );
                 std::lock_guard refresh_lock{ refresh_mutex_ };
@@ -3671,7 +3670,7 @@ public:
                     if (!hashed || hashed->size_ != candidate.input_size_ ||
                         hashed->modified_time_ !=
                             candidate.input_modified_time_) {
-                        std::println(
+                        SPDLOG_INFO(
                             "ImageTagger: Input changed while fingerprinting: "
                             "{}",
                             sung::tostr(candidate.input_path_)
@@ -3715,7 +3714,7 @@ public:
                                                   ? analysis.failure_count_ + 1
                                                   : 1;
                     analysis.last_error_ = result.error_;
-                    std::println(
+                    SPDLOG_WARN(
                         "ImageTagger: Analysis failed for {}: {}",
                         sung::tostr(candidate.input_path_),
                         result.error_
@@ -3756,12 +3755,12 @@ public:
                     );
                 }
                 if (!persist_tag_analysis(analysis)) {
-                    std::println(
+                    SPDLOG_ERROR(
                         "ImageTagger: Failed to persist analysis state for {}",
                         candidate.logical_path_
                     );
                 } else if (result.error_.empty()) {
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageTagger: Queued {} tags for storage: {}",
                         analysis.searchable_tags_.size(),
                         candidate.logical_path_
@@ -4155,7 +4154,7 @@ public:
             tag_queue_.forget(logical_path);
             tag_analyses_.erase(logical_path);
             if (!erase_tag_analysis(logical_path)) {
-                std::println(
+                SPDLOG_ERROR(
                     "ImageIndex: Failed to remove tag analysis for {}",
                     logical_path
                 );
@@ -4296,8 +4295,7 @@ namespace sung {
         try {
             impl_->flush_pending_removals();
         } catch (const std::exception& error) {
-            std::println(
-                stderr,
+            SPDLOG_ERROR(
                 "ImageIndex: Cannot flush deletions at shutdown: {}",
                 error.what()
             );
@@ -4439,14 +4437,14 @@ namespace sung {
                             return;
                     } catch (const std::exception& error) {
                         failed = true;
-                        std::println(
+                        SPDLOG_WARN(
                             "ImageIndex: {} scan failed; will retry: {}",
                             name,
                             error.what()
                         );
                     } catch (...) {
                         failed = true;
-                        std::println(
+                        SPDLOG_WARN(
                             "ImageIndex: {} scan failed; will retry.", name
                         );
                     }

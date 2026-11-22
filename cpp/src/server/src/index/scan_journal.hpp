@@ -5,10 +5,11 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
-#include <print>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <spdlog/spdlog.h>
 
 #include "sung/auxiliary/path.hpp"
 
@@ -48,7 +49,7 @@ namespace sung::detail {
                 });
                 unlock();
                 if (waited_ >= 0.25 || held_ >= 0.1)
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageIndex: Publication lock waited {:.3f}s, held "
                         "{:.3f}s.",
                         waited_,

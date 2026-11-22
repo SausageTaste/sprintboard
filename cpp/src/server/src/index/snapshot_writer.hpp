@@ -7,6 +7,8 @@
 #include <optional>
 #include <thread>
 
+#include <spdlog/spdlog.h>
+
 #include "gallery_snapshot.hpp"
 
 namespace sung::gallery_cache {
@@ -87,7 +89,7 @@ namespace sung::gallery_cache {
                         observer_("snapshot-write");
                     success = save(*job->configs_, *job->snapshot_);
                 } catch (const std::exception& error) {
-                    std::println(
+                    SPDLOG_ERROR(
                         "ImageIndex: Snapshot writer failed: {}", error.what()
                     );
                 }
@@ -95,7 +97,7 @@ namespace sung::gallery_cache {
                     std::chrono::duration<double>(Clock::now() - started)
                         .count();
                 if (elapsed >= 1)
-                    std::println(
+                    SPDLOG_INFO(
                         "ImageIndex: Snapshot generation {} saved in {:.3f} "
                         "seconds (success={}).",
                         job->snapshot_->generation_,
@@ -108,8 +110,7 @@ namespace sung::gallery_cache {
                     if (!success && !pending_ && !stopping)
                         pending_ = std::move(job);
                     if (stopping && !success)
-                        std::println(
-                            stderr,
+                        SPDLOG_ERROR(
                             "ImageIndex: Could not save the final gallery "
                             "snapshot."
                         );
@@ -117,7 +118,7 @@ namespace sung::gallery_cache {
                 cv_.notify_all();
                 if (success) {
                     if (failures)
-                        std::println("ImageIndex: Snapshot storage recovered.");
+                        SPDLOG_INFO("ImageIndex: Snapshot storage recovered.");
                     failures = 0;
                     retry_at = Clock::time_point::min();
                 } else {

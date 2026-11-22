@@ -2,10 +2,11 @@
 
 #include <map>
 #include <memory>
-#include <print>
 #include <set>
 #include <stdexcept>
 #include <unordered_map>
+
+#include <spdlog/spdlog.h>
 
 #include "response/img_list.hpp"
 #include "sung/auxiliary/filesys.hpp"
@@ -207,7 +208,7 @@ namespace sung::gallery_cache {
             if (read_file(snapshot_path(configs), contents))
                 return decode(configs, nlohmann::json::parse(contents));
         } catch (const std::exception& error) {
-            std::println(
+            SPDLOG_WARN(
                 "ImageIndex: Ignoring gallery snapshot: {}", error.what()
             );
         }
@@ -229,7 +230,7 @@ namespace sung::gallery_cache {
                 throw std::system_error(error);
             return true;
         } catch (const std::exception& error) {
-            std::println(
+            SPDLOG_ERROR(
                 "ImageIndex: Cannot save gallery snapshot: {}", error.what()
             );
             return false;

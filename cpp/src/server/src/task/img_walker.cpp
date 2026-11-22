@@ -1,8 +1,8 @@
 #include "task/img_walker.hpp"
 
 #include <optional>
-#include <print>
 
+#include <spdlog/spdlog.h>
 #include <tbb/task_arena.h>
 #include <tbb/task_group.h>
 #include <sung/basic/time.hpp>
@@ -158,7 +158,7 @@ namespace {
                         try {
                             success = process(item, *configs);
                         } catch (const std::exception& error) {
-                            std::println(
+                            SPDLOG_ERROR(
                                 "ImgWalker: Failed to process {}: {}",
                                 sung::tostr(item.path_),
                                 error.what()
@@ -242,7 +242,7 @@ namespace {
 
             const auto avif_blob = encode_avif(*png_data, avif_params);
             if (!avif_blob) {
-                std::println(
+                SPDLOG_ERROR(
                     "ImgWalker: AVIF encoding failed for {}: {}",
                     sung::tostr(p),
                     avif_blob.error()
@@ -254,7 +254,7 @@ namespace {
             const auto current_fingerprint = sung::fingerprint_file(p);
             if (!current_fingerprint ||
                 *current_fingerprint != source_fingerprint) {
-                std::println(
+                SPDLOG_INFO(
                     "ImgWalker: Source PNG changed, skipping: {}",
                     sung::tostr(p)
                 );
@@ -265,7 +265,7 @@ namespace {
             if (!sung::write_file_atomically(
                     avif_path, *avif_blob, write_error
                 )) {
-                std::println(
+                SPDLOG_ERROR(
                     "ImgWalker: Failed to save AVIF {}: {}",
                     sung::tostr(avif_path),
                     write_error.message()
@@ -279,7 +279,7 @@ namespace {
                                                    avif_path, src_timestamps
                                                );
             if (timestamp_error) {
-                std::println(
+                SPDLOG_WARN(
                     "ImgWalker: Failed to copy timestamps from {} to "
                     "{}: {}",
                     sung::tostr(p),
@@ -294,7 +294,7 @@ namespace {
                 );
             }
 
-            std::println(
+            SPDLOG_INFO(
                 "ImgWalker: AVIF saved: {} ({:.3f} sec)",
                 sung::tostr(avif_path),
                 one_timer.elapsed()

@@ -4,9 +4,10 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <print>
 #include <sstream>
 #include <thread>
+
+#include <spdlog/spdlog.h>
 
 #ifdef _WIN32
     #include <Windows.h>
@@ -166,7 +167,7 @@ namespace sung {
                 std::chrono::milliseconds{ 100 << attempts }
             );
         }
-        std::println(
+        SPDLOG_ERROR(
             "AtomicWrite: Failed to rename {} to {} after {} attempts "
             "({}:{}): {}",
             tostr(temp_path),

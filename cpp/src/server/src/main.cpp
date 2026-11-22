@@ -5,12 +5,12 @@
 #include <expected>
 #include <fstream>
 #include <optional>
-#include <print>
 #include <string_view>
 #include <system_error>
 
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #include <httplib.h>
+#include <spdlog/spdlog.h>
 #include <refimg/image/simple_img_info.hpp>
 
 #include "index/image_index.hpp"
@@ -189,7 +189,7 @@ int main() {
 
     sung::ServerConfigManager server_configs{ "server_configs.json" };
     if (!server_configs.is_ready()) {
-        std::println("Cannot initialize server configs. Exiting.");
+        SPDLOG_ERROR("Cannot initialize server configs. Exiting.");
         return 1;
     }
     // Relative log directories resolve against the working directory.
@@ -233,15 +233,15 @@ int main() {
     auto p_svr = ::create_server(server_configs);
     auto& svr = *p_svr;
     if (!svr.is_valid()) {
-        std::println("SSLServer is not valid (check OpenSSL + cert/key files)");
+        SPDLOG_INFO("SSLServer is not valid (check OpenSSL + cert/key files)");
         return 1;
     }
 
     // Serve static assets from ./dist
     if (svr.set_mount_point("/", "./dist")) {
-        std::println("Serving static files from ./dist");
+        SPDLOG_INFO("Serving static files from ./dist");
     } else {
-        std::println("Warning: cannot serve static files from ./dist");
+        SPDLOG_WARN("Warning: cannot serve static files from ./dist");
     }
 
     svr.Get("/api/images/list", [&](const HttpReq& req, HttpRes& res) {
@@ -544,14 +544,14 @@ int main() {
                     res.status = 500;
                     break;
             }
-            std::println(
-                stderr, "Delete failed for {}: {}", api_path, failure.message_
+            SPDLOG_ERROR(
+                "Delete failed for {}: {}", api_path, failure.message_
             );
             res.set_content(failure.message_, "text/plain");
             return;
         }
         for (const auto& file_path : *deleted)
-            std::println("Deleted file: {}", sung::tostr(file_path));
+            SPDLOG_INFO("Deleted file: {}", sung::tostr(file_path));
 
         // Only forget the image once every file is gone; otherwise its tag
         // analysis would be lost while a file remains on disk.
@@ -626,7 +626,7 @@ int main() {
         // status >= 400, including malformed requests and errors returned
         // by successfully matched routes.
         if (req.method.empty() || req.path.empty()) {
-            std::println(
+            SPDLOG_INFO(
                 "Malformed request from {}:{} (status {})",
                 req.remote_addr,
                 req.remote_port,
@@ -636,7 +636,7 @@ int main() {
         }
 
         if (!req.matched_route.empty()) {
-            std::println(
+            SPDLOG_WARN(
                 "Request failed: {} {} matched {} (status {})",
                 req.method,
                 req.path,
@@ -647,7 +647,7 @@ int main() {
         }
 
         if (res.status != 404) {
-            std::println(
+            SPDLOG_WARN(
                 "Request failed before routing: {} {} (status {})",
                 req.method,
                 req.path,
@@ -657,13 +657,11 @@ int main() {
         }
 
         if (req.method != "GET") {
-            std::println(
-                "Non-GET route not found: {} {}", req.method, req.path
-            );
+            SPDLOG_WARN("Non-GET route not found: {} {}", req.method, req.path);
             return HandlerResponse::Unhandled;
         }
         if (req.path.rfind("/api/", 0) == 0 || req.path == "/api") {
-            std::println("API route not found: {} {}", req.method, req.path);
+            SPDLOG_WARN("API route not found: {} {}", req.method, req.path);
             return HandlerResponse::Unhandled;
         }
 
@@ -709,20 +707,17 @@ int main() {
             }
         );
 
-        std::println("Starting server at {}", server_address);
+        SPDLOG_INFO("Starting server at {}", server_address);
         if (svr.listen(host, port)) {
-            std::println("Server stopped");
+            SPDLOG_INFO("Server stopped");
         } else {
             if (server_error.empty()) {
                 server_error =
                     "check that the configured host is valid and the port is "
                     "available";
             }
-            std::println(
-                stderr,
-                "Error starting server at {}: {}",
-                server_address,
-                server_error
+            SPDLOG_ERROR(
+                "Error starting server at {}: {}", server_address, server_error
             );
         }
     }

@@ -3,10 +3,10 @@
 #include <atomic>
 #include <expected>
 #include <mutex>
-#include <print>
 #include <queue>
 #include <thread>
 
+#include <spdlog/spdlog.h>
 #include <sung/basic/os_detect.hpp>
 #include <sung/basic/time.hpp>
 
@@ -520,7 +520,7 @@ namespace sung {
             *this, namespace_path, local_dir, folder_path, query, recursive
         );
 
-        std::println(
+        SPDLOG_INFO(
             "Fetched directory '{}' ({} files, {} folders) in {:.3f} seconds",
             sung::tostr(folder_path),
             files_.size(),
