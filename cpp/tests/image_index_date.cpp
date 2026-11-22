@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "image_index_test_utils.hpp"
+#include "sung/auxiliary/filesys.hpp"
 
 namespace {
 
@@ -703,6 +704,46 @@ int main() {
                            count(top_index, "second") == 2;
                 }),
                 "recursive virtual-root visits inspect every configured root"
+            );
+        }
+        {
+            const auto retry_root = temp / "retry";
+            const auto blocked = retry_root / "blocked";
+            const auto parked = retry_root / "parked";
+            add(blocked / "old.avif");
+            auto retrying = std::make_shared<sung::ServerConfigs>(*configs);
+            retrying->dir_bindings_["test"].local_dir_ = retry_root;
+            retrying->cache_dir_ = sung::tostr(temp / "retry-cache");
+            retrying->image_index_date_refresh_interval_seconds_ = 0;
+            retrying->image_index_folder_discovery_interval_seconds_ = 3600;
+            retrying->image_index_visit_refresh_interval_seconds_ = 60;
+            sung::ImageIndex index;
+            index.start_auto_refresh([&] { return retrying; });
+            require(
+                eventually([&] { return index.ready_for_background_work(); }),
+                "retry test finishes startup"
+            );
+            // A file in place of the folder makes listing it fail portably.
+            fs::rename(blocked, parked);
+            require(
+                sung::write_file(blocked, std::string{"unavailable"}),
+                "block the visited folder"
+            );
+            const auto generation = index.generation();
+            index.visit_page(
+                sung::fromstr("test/blocked"),
+                nlohmann::json{{"imageFiles", nlohmann::json::array()}}
+            );
+            require(
+                eventually([&] { return index.generation() > generation; }),
+                "the failed visit finishes"
+            );
+            fs::remove(blocked);
+            add(parked / "new.avif");
+            fs::rename(parked, blocked);
+            require(
+                eventually([&] { return count(index, "test/blocked") == 2; }),
+                "a failed visit retries well before the refresh interval"
             );
         }
         fs::remove_all(temp);

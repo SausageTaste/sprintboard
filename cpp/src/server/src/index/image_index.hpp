@@ -42,6 +42,9 @@ namespace sung {
         bool persistent_ = false;
         // A newer root configuration invalidated this scan before publication.
         bool superseded_ = false;
+        // A selected root or folder could not be listed, so its previous
+        // contents were kept.
+        bool scan_failed_ = false;
 
         nlohmann::json make_json() const;
     };

@@ -389,6 +389,10 @@ namespace {
     // there are cores, to overlap that latency instead of serializing it.
     constexpr int SCAN_CONCURRENCY = 32;
 
+    // First delay before retrying a visit that could not be completed; it
+    // doubles with each further failure.
+    constexpr double VISIT_RETRY_SECONDS = 2;
+
     struct FileProbe {
         bool shadowed_ = false;
         bool stat_failed_ = false;
@@ -2648,15 +2652,17 @@ public:
                  --remaining) {
                 auto candidate = std::move(visits_.front());
                 visits_.pop_front();
+                const auto& pending = pending_visits_.at(candidate);
                 const auto last = visited_at_.find(candidate);
-                if (last != visited_at_.end() &&
-                    std::chrono::duration<double>(now - last->second).count() <
-                        configs->image_index_visit_refresh_interval_seconds_) {
+                if (now < pending.retry_at_ ||
+                    (last != visited_at_.end() &&
+                     std::chrono::duration<double>(now - last->second).count() <
+                         configs
+                             ->image_index_visit_refresh_interval_seconds_)) {
                     visits_.push_back(std::move(candidate));
                     continue;
                 }
                 directory = std::move(candidate);
-                const auto& pending = pending_visits_.at(directory);
                 recursive = pending.recursive_;
                 // Report how long the visit waited and how much of that the
                 // per-folder visit interval imposed, to diagnose slow visits.
@@ -2688,8 +2694,11 @@ public:
             if (directory.empty())
                 return;
         }
+        bool succeeded = false;
         try {
-            refresh_folder(configs, fromstr(directory), recursive, false);
+            const auto stats =
+                refresh_folder(configs, fromstr(directory), recursive, false);
+            succeeded = !stats.scan_failed_ && stats.files_unreadable_ == 0;
         } catch (const std::exception& error) {
             SPDLOG_WARN(
                 "ImageIndex: Visit refresh failed for {}: {}",
@@ -2698,11 +2707,35 @@ public:
             );
         }
         std::lock_guard lock{ visits_mutex_ };
-        visited_at_[directory] = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        auto& pending = pending_visits_.at(directory);
+        if (!succeeded) {
+            // Retry soon, backing off, rather than holding the visit for the
+            // whole refresh interval; give up once the delay would reach it.
+            const double delay = VISIT_RETRY_SECONDS * (1 << pending.failures_);
+            if (delay < configs->image_index_visit_refresh_interval_seconds_) {
+                ++pending.failures_;
+                pending.retry_at_ =
+                    now + std::chrono::duration_cast<
+                              std::chrono::steady_clock::duration>(
+                              std::chrono::duration<double>{delay}
+                          );
+                visits_.push_back(directory);
+                SPDLOG_WARN(
+                    "ImageIndex: Visit to {} did not complete; retrying in "
+                    "{:.0f}s.",
+                    directory,
+                    delay
+                );
+                return;
+            }
+        }
+        visited_at_[directory] = now;
         // An HTTP request may upgrade a shallow visit while it is running.
-        if (auto& pending = pending_visits_.at(directory);
-            !recursive && pending.recursive_) {
-            pending.queued_at_ = std::chrono::steady_clock::now();
+        if (!recursive && pending.recursive_) {
+            pending.queued_at_ = now;
+            pending.failures_ = 0;
+            pending.retry_at_ = {};
             visits_.push_back(directory);
         } else
             pending_visits_.erase(directory);
@@ -3373,6 +3406,7 @@ public:
                 removed_sources.push_back(path);
         for (const auto& path : removed_sources) proxy_queue_.forget(path);
 
+        stats.scan_failed_ = !all_roots_accessible;
         if (all_roots_accessible) {
             std::unordered_set<std::string> visible_logical_paths;
             visible_logical_paths.reserve(next->files_.size());
@@ -4289,6 +4323,9 @@ private:
     struct PendingVisit {
         bool recursive_ = false;
         std::chrono::steady_clock::time_point queued_at_;
+        // Failed attempts so far and when the next one may start.
+        int failures_ = 0;
+        std::chrono::steady_clock::time_point retry_at_;
     };
     std::deque<std::string> visits_;
     std::unordered_map<std::string, PendingVisit> pending_visits_;
@@ -4309,6 +4346,7 @@ namespace sung {
             { "foldersAvailable", folders_available_ },
             { "elapsedSeconds", elapsed_seconds_ },
             { "persistent", persistent_ },
+            { "scanFailed", scan_failed_ },
         };
     }
 
