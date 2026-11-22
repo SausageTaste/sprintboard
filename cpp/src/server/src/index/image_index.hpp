@@ -34,6 +34,8 @@ namespace sung {
         size_t metadata_reused_ = 0;
         size_t metadata_indexed_ = 0;
         size_t metadata_removed_ = 0;
+        // Files that could not be read; their previous entries were kept.
+        size_t files_unreadable_ = 0;
         size_t images_available_ = 0;
         size_t folders_available_ = 0;
         double elapsed_seconds_ = 0;

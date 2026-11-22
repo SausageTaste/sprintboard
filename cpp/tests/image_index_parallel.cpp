@@ -591,6 +591,75 @@ int main() {
                     "new binding survives old scan completion"
                 );
         }
+        {
+            const auto root = temp / "unreadable";
+            const auto folder = root / "2026-11-07";
+            const auto kept = folder / "kept.avif";
+            [[maybe_unused]] const auto parked = root / "kept.avif.parked";
+            fs::create_directories(folder);
+            fs::copy_file(fixture, kept);
+            fs::copy_file(fixture, folder / "removed.avif");
+            auto configs = std::make_shared<sung::ServerConfigs>();
+            configs->fill_default();
+            configs->dir_bindings_.clear();
+            configs->dir_bindings_["test"].local_dir_ = root;
+            configs->cache_dir_ = sung::tostr(temp / "unreadable-cache");
+            configs->tagger_enabled_ = false;
+            std::function<void()> before_probe;
+            const auto index = sung::ImageIndexTestAccess::make([&](auto scan) {
+                if (scan == "probe" && before_probe)
+                    std::exchange(before_probe, {})();
+            });
+            index->refresh(configs);
+            require(
+                contains(*index, "kept.avif") &&
+                    contains(*index, "removed.avif"),
+                "unreadable-file test indexes its images"
+            );
+            // Make a listed file fail its size and time check while it still
+            // exists.
+            before_probe = [&] {
+#ifdef _WIN32
+                // Windows reports a directory's size, but the index rejects
+                // modification times before 1970.
+                fs::last_write_time(
+                    kept,
+                    std::chrono::clock_cast<fs::file_time_type::clock>(
+                        std::chrono::sys_days{std::chrono::year{1960} / 1 / 1}
+                    )
+                );
+#else
+                fs::rename(kept, parked);
+                fs::create_directory(kept);
+#endif
+                fs::remove(folder / "removed.avif");
+            };
+            const auto failed = index->refresh_folder(
+                configs, sung::fromstr("test/2026-11-07")
+            );
+            require(
+                failed.files_unreadable_ == 1 && contains(*index, "kept.avif"),
+                "a file that cannot be read keeps its previous entry"
+            );
+            require(
+                !contains(*index, "removed.avif"),
+                "a file removed after listing is dropped"
+            );
+#ifdef _WIN32
+            fs::last_write_time(kept, fs::file_time_type::clock::now());
+#else
+            fs::remove(kept);
+            fs::rename(parked, kept);
+#endif
+            const auto recovered = index->refresh_folder(
+                configs, sung::fromstr("test/2026-11-07")
+            );
+            require(
+                recovered.files_unreadable_ == 0 &&
+                    contains(*index, "kept.avif"),
+                "a readable file is indexed normally again"
+            );
+        }
         fs::remove_all(temp);
         std::println("Parallel image index tests passed.");
         return 0;

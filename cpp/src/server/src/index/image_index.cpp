@@ -392,6 +392,9 @@ namespace {
     struct FileProbe {
         bool shadowed_ = false;
         bool stat_failed_ = false;
+        // The file may still exist but could not be read consistently, so
+        // its previous entry stays visible until a later scan succeeds.
+        bool unreadable_ = false;
         bool reused_ = false;
         bool needs_persist_ = false;
         CachedMetadata metadata_;
@@ -419,6 +422,11 @@ namespace {
         const auto fingerprint = sung::fingerprint_file(physical_path);
         if (!fingerprint) {
             probe.stat_failed_ = true;
+            // Only a file removed since listing is known to be gone; other
+            // failures (e.g. a vault driver out of resources) may be
+            // transient.
+            std::error_code error;
+            probe.unreadable_ = sung::fs::exists(physical_path, error) || error;
             return probe;
         }
         probe.fingerprint_ = *fingerprint;
@@ -503,6 +511,7 @@ namespace {
                 (hashed && (hashed->size_ != size ||
                             hashed->modified_time_ != modified))) {
                 probe.stat_failed_ = true;
+                probe.unreadable_ = true;
                 return probe;
             }
             if (hashed)
@@ -2980,6 +2989,9 @@ public:
             // vault driver).
             auto& probes = result.probes_;
             probes.resize(physical_files.size());
+            // Lets tests change listed files before they are probed.
+            if (scan_observer_)
+                scan_observer_("probe");
             arena.execute([&] {
                 tbb::parallel_for(
                     tbb::blocked_range<size_t>(0, physical_files.size()),
@@ -3175,6 +3187,17 @@ public:
             );
         };
 
+        // Maps physical paths to previous entries, built on first use.
+        std::unordered_map<std::string, const IndexedFile*> previous_files;
+        const auto previous_file =
+            [&](const std::string& physical) -> const IndexedFile* {
+            if (previous_files.empty())
+                for (const auto& file : old_snapshot->files_)
+                    previous_files.emplace(file.physical_path_, &file);
+            const auto found = previous_files.find(physical);
+            return found == previous_files.end() ? nullptr : found->second;
+        };
+
         const auto preserve_root = [&](const std::string& root_key,
                                        const bool only_unscanned = false) {
             const auto root = sung::fromstr(
@@ -3287,8 +3310,18 @@ public:
                 auto& probe = probes[i];
                 ++stats.files_scanned_;
 
-                if (probe.shadowed_ || probe.stat_failed_)
+                if (probe.shadowed_ || probe.stat_failed_) {
+                    if (probe.unreadable_) {
+                        ++stats.files_unreadable_;
+                        const auto* previous =
+                            previous_file(sung::tostr(physical_path));
+                        if (previous &&
+                            seen_api_paths.insert(tostr(previous->info_.path_))
+                                .second)
+                            next->files_.push_back(*previous);
+                    }
                     continue;
+                }
 
                 const auto path_str = sung::tostr(physical_path);
                 if (probe.reused_) {
@@ -3461,14 +3494,23 @@ public:
         if (synchronous)
             snapshot_writer_->wait(snapshot_ticket);
 
+        const auto scope_name =
+            !folder.empty() ? tostr(folder)
+            : date.empty()
+                ? "full"
+                : std::format("{} through {}", date.first_, date.last_);
+        if (stats.files_unreadable_ > 0)
+            SPDLOG_WARN(
+                "ImageIndex ({}): Could not read {} files; kept their "
+                "previous entries.",
+                scope_name,
+                stats.files_unreadable_
+            );
         // Scan counts cover only this scope; availability is index-wide.
         SPDLOG_INFO(
             "ImageIndex ({}): {} files scanned ({} reused, {} indexed, {} "
             "removed) in {:.3f} seconds; index has {} images, {} folders",
-            !folder.empty() ? tostr(folder)
-            : date.empty()
-                ? "full"
-                : std::format("{} through {}", date.first_, date.last_),
+            scope_name,
             stats.files_scanned_,
             stats.metadata_reused_,
             stats.metadata_indexed_,
@@ -4262,6 +4304,7 @@ namespace sung {
             { "metadataReused", metadata_reused_ },
             { "metadataIndexed", metadata_indexed_ },
             { "metadataRemoved", metadata_removed_ },
+            { "filesUnreadable", files_unreadable_ },
             { "imagesAvailable", images_available_ },
             { "foldersAvailable", folders_available_ },
             { "elapsedSeconds", elapsed_seconds_ },
