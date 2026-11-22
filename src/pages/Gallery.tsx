@@ -121,6 +121,21 @@ function fillZoomLevel(zoomLevel: ViewerZoomLevels): number {
     return ratios ? Math.max(ratios.x, ratios.y) : zoomLevel.fill;
 }
 
+function toLightboxSlides(
+    items: ImageFileInfo[],
+    naturalDimensions: ReadonlyMap<string, ImageDimensions>,
+) {
+    return items.map((it) => {
+        const dimensions = naturalDimensions.get(it.src);
+        return {
+            src: it.src,
+            w: dimensions?.width ?? it.w ?? 512,
+            h: dimensions?.height ?? it.h ?? 512,
+            msrc: it.thumb ?? it.src,
+        };
+    });
+}
+
 function usesIPhoneDocumentViewportWorkaround(): boolean {
     return /iPhone/i.test(window.navigator.userAgent)
         && window.matchMedia("(display-mode: browser)").matches;
@@ -616,6 +631,10 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
     const sortMenuRef = React.useRef<HTMLDivElement | null>(null);
     const sortButtonRef = React.useRef<HTMLButtonElement | null>(null);
     const lastIndexRef = React.useRef<number>(0);
+    // Most recent slide index and browsing direction in the open viewer, used
+    // to pick the neighbor to show after deleting the current image.
+    const viewerPrevIndexRef = React.useRef<number | null>(null);
+    const viewerDirectionRef = React.useRef<1 | -1>(1);
     const loadingRef = React.useRef(false);
     const imgItemsRef = React.useRef(imgItems);
     const pathnameRef = React.useRef("");
@@ -714,7 +733,51 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
         setImgItems(prev => prev.filter(x => x.src !== it.src));
         imgItemsRef.current = imgItemsRef.current.filter(x => x.src !== it.src);
         setTotalImgCount(prev => Math.max(0, prev - 1));
-        pswp.close();
+        naturalDimensionsRef.current.delete(it.src);
+
+        // The viewer may have closed while the request was in flight.
+        if (lightboxRef.current?.pswp !== pswp)
+            return;
+
+        const remaining = imgItemsRef.current;
+        if (remaining.length === 0) {
+            pswp.close();
+            return;
+        }
+
+        // Show the neighbor in the direction the user was browsing. Moving
+        // forward, the next image slides into the deleted slot. If the user
+        // moved to another slide meanwhile, stay on that image instead.
+        const current = pswp.currIndex;
+        let target = current !== i
+            ? (current > i ? current - 1 : current)
+            : (viewerDirectionRef.current > 0 ? i : i - 1);
+        if (target >= remaining.length)
+            target = remaining.length - 1;
+        if (target < 0)
+            target = 0;
+
+        pswp.options.dataSource = toLightboxSlides(remaining, naturalDimensionsRef.current);
+
+        // PhotoSwipe caches slide content by index, and every index from the
+        // deleted one onward now refers to a different image.
+        const loader = pswp.contentLoader;
+        for (const content of [...loader._cachedItems]) {
+            if (content.index < i)
+                continue;
+            loader.removeByIndex(content.index);
+            if (!content.isAttached && !content.hasSlide)
+                content.destroy();
+        }
+
+        if (target !== pswp.currIndex)
+            pswp.goTo(target);
+
+        // Rebuild the loaded slides at or after the deleted index; their
+        // content shifted. An index past the end clears its stale slide. Each
+        // refresh dispatches "change", which syncs the URL to the shown image.
+        for (let k = Math.max(i, target - 1); k <= target + 1; k++)
+            pswp.refreshSlideContent(k);
     }
 
     const loadMore = React.useCallback(async () => {
@@ -1119,6 +1182,11 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
                 const i = pswp.currIndex;
                 lastIndexRef.current = i;
 
+                const prevViewerIndex = viewerPrevIndexRef.current;
+                if (prevViewerIndex !== null && i !== prevViewerIndex)
+                    viewerDirectionRef.current = i > prevViewerIndex ? 1 : -1;
+                viewerPrevIndexRef.current = i;
+
                 if (
                     i >= imgItemsRef.current.length - LIGHTBOX_PREFETCH_THRESHOLD
                 ) {
@@ -1134,6 +1202,8 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
 
             lb.on("close", () => {
                 unlockSelection();
+                viewerPrevIndexRef.current = null;
+                viewerDirectionRef.current = 1;
 
                 if (location.pathname.startsWith("/images")) {
                     setSrcInUrl(null, true);
@@ -1298,15 +1368,7 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
 
         const lb = lightboxRef.current;
         const lbOptions = lb.options;
-        const dataSource = imgItems.map((it) => {
-            const naturalDimensions = naturalDimensionsRef.current.get(it.src);
-            return {
-                src: it.src,
-                w: naturalDimensions?.width ?? it.w ?? 512,
-                h: naturalDimensions?.height ?? it.h ?? 512,
-                msrc: it.thumb ?? it.src,
-            };
-        });
+        const dataSource = toLightboxSlides(imgItems, naturalDimensionsRef.current);
 
         lbOptions.initialZoomLevel = settings.fillScreen ? fillZoomLevel : fitZoomLevel;
         lbOptions.secondaryZoomLevel = settings.fillScreen ? fitZoomLevel : fillZoomLevel;
