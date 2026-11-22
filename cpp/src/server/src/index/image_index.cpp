@@ -2702,7 +2702,9 @@ public:
         try {
             const auto stats =
                 refresh_folder(configs, fromstr(directory), recursive, false);
-            succeeded = !stats.scan_failed_ && stats.files_unreadable_ == 0;
+            // Unreadable files keep their entries; retrying a scan that
+            // listed the folder would only add load to a struggling drive.
+            succeeded = !stats.scan_failed_;
         } catch (const std::exception& error) {
             SPDLOG_WARN(
                 "ImageIndex: Visit refresh failed for {}: {}",

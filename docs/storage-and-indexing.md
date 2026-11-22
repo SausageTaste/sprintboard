@@ -74,9 +74,9 @@ Alongside the one-time startup full scan, indexing uses three recurring tasks:
   concurrent probes per visit scan. Shallow scans also replace the immediate
   folder list, so deleted child folders disappear when their parent is visited.
   Shallow and recursive visits run on separate workers, so a long subtree scan
-  does not delay opening a single folder. A visit that cannot list its folder or
-  read some of its files retries after two seconds, doubling the delay each time,
-  until the delay would reach the minimum interval.
+  does not delay opening a single folder. A visit that cannot list its folder
+  retries after two seconds, doubling the delay each time, until the delay would
+  reach the minimum interval. Files that cannot be read do not trigger a retry.
 
 Any scan that cannot read a listed file, for example because the storage driver
 is temporarily out of resources, keeps that image's previous entry and logs a
