@@ -399,6 +399,8 @@ namespace {
         // The file may still exist but could not be read consistently, so
         // its previous entry stays visible until a later scan succeeds.
         bool unreadable_ = false;
+        // Why the file could not be read, for diagnostics.
+        std::string failure_;
         bool reused_ = false;
         bool needs_persist_ = false;
         CachedMetadata metadata_;
@@ -431,6 +433,7 @@ namespace {
             // transient.
             std::error_code error;
             probe.unreadable_ = sung::fs::exists(physical_path, error) || error;
+            probe.failure_ = fingerprint.error();
             return probe;
         }
         probe.fingerprint_ = *fingerprint;
@@ -516,6 +519,28 @@ namespace {
                             hashed->modified_time_ != modified))) {
                 probe.stat_failed_ = true;
                 probe.unreadable_ = true;
+                const auto describe = [](const sung::FileFingerprint& value) {
+                    return std::format(
+                        "{} bytes modified at {}",
+                        value.size_,
+                        value.modified_time_
+                    );
+                };
+                // The cached entry shows why the file was not simply reused.
+                probe.failure_ = std::format(
+                    "changed while reading (before: {}; after: {}; hashed: "
+                    "{}; cached: {})",
+                    describe(*fingerprint),
+                    after ? describe(*after) : after.error(),
+                    hashed ? describe(*hashed) : "none",
+                    existing ? std::format(
+                                   "{} bytes modified at {}, extraction {}",
+                                   existing->file_size_,
+                                   existing->modified_time_,
+                                   existing->extraction_version_
+                               )
+                             : "none"
+                );
                 return probe;
             }
             if (hashed)
@@ -3226,6 +3251,9 @@ public:
             );
         };
 
+        // A few unreadable files and reasons, logged after the scan.
+        constexpr size_t UNREADABLE_SAMPLES = 5;
+        std::vector<std::pair<std::string, std::string>> unreadable_samples;
         // Maps physical paths to previous entries, built on first use.
         std::unordered_map<std::string, const IndexedFile*> previous_files;
         const auto previous_file =
@@ -3352,6 +3380,10 @@ public:
                 if (probe.shadowed_ || probe.stat_failed_) {
                     if (probe.unreadable_) {
                         ++stats.files_unreadable_;
+                        if (unreadable_samples.size() < UNREADABLE_SAMPLES)
+                            unreadable_samples.emplace_back(
+                                sung::tostr(physical_path), probe.failure_
+                            );
                         const auto* previous =
                             previous_file(sung::tostr(physical_path));
                         if (previous &&
@@ -3546,6 +3578,8 @@ public:
                 scope_name,
                 stats.files_unreadable_
             );
+        for (const auto& [path, failure] : unreadable_samples)
+            SPDLOG_WARN("ImageIndex: Could not read {}: {}", path, failure);
         // Scan counts cover only this scope; availability is index-wide.
         SPDLOG_INFO(
             "ImageIndex ({}): {} files scanned ({} reused, {} indexed, {} "
