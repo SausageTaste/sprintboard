@@ -2598,12 +2598,14 @@ public:
                 return;
             if (const auto it = pending_visits_.find(name);
                 it != pending_visits_.end()) {
-                it->second |= recursive;
+                it->second.recursive_ |= recursive;
                 return;
             }
             if (pending_visits_.size() >= 256)
                 return;
-            pending_visits_.emplace(name, recursive);
+            pending_visits_.emplace(
+                name, PendingVisit{recursive, std::chrono::steady_clock::now()}
+            );
             visits_.push_back(name);
         };
         if (recursive && (directory.empty() || directory == ".")) {
@@ -2646,7 +2648,33 @@ public:
                     continue;
                 }
                 directory = std::move(candidate);
-                recursive = pending_visits_.at(directory);
+                const auto& pending = pending_visits_.at(directory);
+                recursive = pending.recursive_;
+                // Report how long the visit waited and how much of that the
+                // per-folder visit interval imposed, to diagnose slow visits.
+                const auto waited =
+                    std::chrono::duration<double>(now - pending.queued_at_)
+                        .count();
+                double interval_wait = 0;
+                if (last != visited_at_.end()) {
+                    // The folder became due `interval - since_scan` seconds
+                    // from now, i.e. that much plus `waited` after queueing.
+                    const auto since_scan =
+                        std::chrono::duration<double>(now - last->second)
+                            .count();
+                    const auto interval =
+                        configs->image_index_visit_refresh_interval_seconds_;
+                    interval_wait =
+                        std::clamp(interval - since_scan + waited, 0.0, waited);
+                }
+                std::println(
+                    "ImageIndex: Visit to {} queued {:.1f}s ({:.1f}s held by "
+                    "the visit interval, {} other visits pending).",
+                    directory,
+                    waited,
+                    interval_wait,
+                    visits_.size()
+                );
                 break;
             }
             if (directory.empty())
@@ -2664,9 +2692,11 @@ public:
         std::lock_guard lock{ visits_mutex_ };
         visited_at_[directory] = std::chrono::steady_clock::now();
         // An HTTP request may upgrade a shallow visit while it is running.
-        if (!recursive && pending_visits_.at(directory))
+        if (auto& pending = pending_visits_.at(directory);
+            !recursive && pending.recursive_) {
+            pending.queued_at_ = std::chrono::steady_clock::now();
             visits_.push_back(directory);
-        else
+        } else
             pending_visits_.erase(directory);
     }
 
@@ -3432,19 +3462,21 @@ public:
         if (synchronous)
             snapshot_writer_->wait(snapshot_ticket);
 
+        // Scan counts cover only this scope; availability is index-wide.
         std::println(
-            "ImageIndex ({}): {} images, {} folders ({} reused, {} indexed, "
-            "{} removed) in {:.3f} seconds",
+            "ImageIndex ({}): {} files scanned ({} reused, {} indexed, {} "
+            "removed) in {:.3f} seconds; index has {} images, {} folders",
             !folder.empty() ? tostr(folder)
             : date.empty()
                 ? "full"
                 : std::format("{} through {}", date.first_, date.last_),
-            stats.images_available_,
-            stats.folders_available_,
+            stats.files_scanned_,
             stats.metadata_reused_,
             stats.metadata_indexed_,
             stats.metadata_removed_,
-            stats.elapsed_seconds_
+            stats.elapsed_seconds_,
+            stats.images_available_,
+            stats.folders_available_
         );
         return stats;
     }
@@ -4212,8 +4244,13 @@ private:
     std::deque<std::string> priority_folders_;
     std::set<std::string> priority_pending_;
     std::set<std::string> unscanned_folders_;
+
+    struct PendingVisit {
+        bool recursive_ = false;
+        std::chrono::steady_clock::time_point queued_at_;
+    };
     std::deque<std::string> visits_;
-    std::unordered_map<std::string, bool> pending_visits_;
+    std::unordered_map<std::string, PendingVisit> pending_visits_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point>
         visited_at_;
 };
