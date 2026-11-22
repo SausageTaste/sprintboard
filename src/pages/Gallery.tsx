@@ -9,6 +9,7 @@ import { watchGalleryUpdates } from "../func/galleryPolling";
 
 import Breadcrumbs from "../widgets/Breadcrumbs";
 import FolderCard from "../widgets/FolderCard";
+import RetryingImage from "../widgets/RetryingImage";
 import { downloadImage } from "../func/downloadImage";
 import {
     type ImageSortOrder,
@@ -1729,7 +1730,7 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
                                     onClick={() => openAt(index)}
                                 >
                                     <span className="gallery-list-thumbnail">
-                                        <img
+                                        <RetryingImage
                                             src={it.thumb || it.src}
                                             alt=""
                                             loading="lazy"
@@ -1789,7 +1790,7 @@ export default function Gallery({ settings, onChangeSettings }: GalleryProps) {
                                     data-pswp-height={it.h ?? 512}
                                     style={{ display: "block", borderRadius: 10, overflow: "hidden" }}
                                 >
-                                    <img
+                                    <RetryingImage
                                         src={it.thumb || it.src}
                                         alt={it.name}
                                         loading="lazy"
