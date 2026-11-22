@@ -2846,7 +2846,7 @@ public:
             if (!folder.empty() && ec == std::errc::no_such_file_or_directory)
                 ec.clear();
             bool scan_failed = static_cast<bool>(ec);
-            Path scan_path = root;
+            Path scan_path = scan_root;
             const char* scan_operation = "open directory";
             const fs::recursive_directory_iterator end;
             while (!scan_failed && iterator != end) {
@@ -2907,7 +2907,7 @@ public:
                 SPDLOG_WARN(
                     "ImageIndex: Scan failed, preserving previous snapshot "
                     "for: {} ({} at {}: {} [{}:{}])",
-                    sung::tostr(root),
+                    sung::tostr(scan_root),
                     scan_operation,
                     sung::tostr(scan_path),
                     ec.message(),
