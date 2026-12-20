@@ -32,11 +32,11 @@ namespace sung::detail {
                 } else if (!excluded && part.starts_with("dim:")) {
                     const auto dim = part.substr(4);
                     if (dim == "ver") {
-                        vertical_ = true;
-                        horizontal_ = false;
+                        shape_ = Shape::vertical;
                     } else if (dim == "hor") {
-                        horizontal_ = true;
-                        vertical_ = false;
+                        shape_ = Shape::horizontal;
+                    } else if (dim == "sqr") {
+                        shape_ = Shape::square;
                     }
                 } else if (excluded) {
                     excluded_terms_.emplace_back(part);
@@ -47,10 +47,16 @@ namespace sung::detail {
         }
 
         bool matches_dimensions(const int width, const int height) const {
-            if (vertical_ && height <= width)
-                return false;
-            if (horizontal_ && width <= height)
-                return false;
+            switch (shape_) {
+                case Shape::vertical:
+                    return height > width;
+                case Shape::horizontal:
+                    return width > height;
+                case Shape::square:
+                    return width == height;
+                case Shape::any:
+                    break;
+            }
             return true;
         }
 
@@ -97,11 +103,12 @@ namespace sung::detail {
         }
 
     private:
+        enum class Shape { any, vertical, horizontal, square };
+
         std::vector<std::string> included_terms_;
         std::vector<std::string> excluded_terms_;
         std::string model_;
-        bool vertical_ = false;
-        bool horizontal_ = false;
+        Shape shape_ = Shape::any;
     };
 
 }  // namespace sung::detail

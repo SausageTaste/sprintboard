@@ -291,6 +291,30 @@ int main() {
         return 1;
     }
 
+    const sung::detail::ImageQuery square_query{"dim:sqr"};
+    if (!check(
+            square_query.matches_dimensions(1024, 1024),
+            "accepts square images for square queries"
+        ) ||
+        !check(
+            !square_query.matches_dimensions(1024, 1000) &&
+                !square_query.matches_dimensions(1000, 1024),
+            "rejects near-square images for square queries"
+        ) ||
+        !check(
+            !sung::detail::ImageQuery{"dim:ver"}.matches_dimensions(8, 8) &&
+                !sung::detail::ImageQuery{"dim:hor"}.matches_dimensions(8, 8),
+            "keeps square images out of portrait and landscape queries"
+        ) ||
+        !check(
+            sung::detail::ImageQuery{"dim:ver, dim:sqr"}.matches_dimensions(
+                8, 8
+            ),
+            "lets the last dimension filter win"
+        )) {
+        return 1;
+    }
+
     if (!check(
             sung::detail::select_image_sort_time(100, 200) == 100,
             "prefers filesystem creation time"

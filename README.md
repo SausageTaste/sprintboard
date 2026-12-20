@@ -53,7 +53,7 @@ Separate terms with commas. For example:
 | `text` | Include images whose resolved positive prompts or AI tags contain the text |
 | `-text` | Exclude images whose resolved positive prompts or AI tags contain the text |
 | `model:text` | Match part of a model name |
-| `dim:ver` / `dim:hor` | Show portrait / landscape images |
+| `dim:ver` / `dim:hor` / `dim:sqr` | Show portrait / landscape / exactly square images |
 
 Commas always separate terms, including inside parentheses.
 
