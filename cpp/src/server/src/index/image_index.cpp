@@ -1770,10 +1770,13 @@ public:
                 record_failure(*store);
         }
         // A previous owner is pruned only after the new owner has
-        // committed.
+        // committed. Ownership can only move between two stores, so a
+        // single store skips the per-record owner lookups, which normalize
+        // every persisted path.
+        const bool reconcile = reconcile_ownership && stores_.size() > 1;
         for (auto& [key, store] : stores_) {
             for (const auto& [path, relative] : store->persisted_tags_) {
-                if (!reconcile_ownership)
+                if (!reconcile)
                     break;
                 auto* destination = owner(path);
                 if (destination && destination != store.get() &&
