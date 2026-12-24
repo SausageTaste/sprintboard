@@ -149,6 +149,7 @@ namespace sung {
 
     private:
         friend struct ImageIndexTestAccess;
+        uint64_t completed_scans() const;
         void refresh_new_folder(std::shared_ptr<const ServerConfigs> configs);
         explicit ImageIndex(
             std::function<void(std::string_view)> scan_observer

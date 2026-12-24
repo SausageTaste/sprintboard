@@ -51,6 +51,8 @@ namespace sung {
         int64_t proxy_modified_time_ = 0;
         std::string proxy_sha256_;
         std::string proxy_materialization_id_;
+
+        bool operator==(const TagAnalysisRecord&) const = default;
     };
 
     std::expected<FileFingerprint, std::string> fingerprint_file(

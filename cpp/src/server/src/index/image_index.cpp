@@ -2782,6 +2782,10 @@ public:
 
     uint64_t generation() const { return load_snapshot()->generation_; }
 
+    uint64_t completed_scans() const {
+        return completed_scans_.load();
+    }
+
     ImageIndexRefreshStats refresh(
         const std::shared_ptr<const ServerConfigs>& configs,
         const DateRange& date = {},
@@ -2789,6 +2793,14 @@ public:
         bool recursive = false,
         bool synchronous = true
     ) {
+        // Counted after the transaction releases the lock, on every exit.
+        struct CompletedScan {
+            std::atomic<uint64_t>& count_;
+
+            ~CompletedScan() {
+                ++count_;
+            }
+        } completed{completed_scans_};
         sung::MonotonicRealtimeTimer timer;
         ImageIndexRefreshStats stats;
         const auto within = [](const Path& path, const Path& parent) {
@@ -3563,7 +3575,12 @@ public:
             }
             return false;
         });
-        store_snapshot(std::move(next));
+        // An unchanged result keeps the current generation, so neither the
+        // gallery nor the snapshot writer redoes work for it. A configuration
+        // change still saves, because the saved file records the bindings.
+        if (snapshot_configs_ != scheduled_configs_ ||
+            !gallery_cache::same_browsing_state(*old_snapshot, *next))
+            store_snapshot(std::move(next));
         transaction.unlock();
         if (synchronous)
             wait_storage(persistence);
@@ -4308,9 +4325,11 @@ private:
 
     // Caller holds refresh_mutex_; submit only captures immutable pointers.
     void schedule_snapshot() {
-        if (snapshot_configs_)
-            snapshot_ticket_ =
-                snapshot_writer_->submit(snapshot_configs_, load_snapshot());
+        if (!snapshot_configs_)
+            return;
+        snapshot_ticket_ =
+            snapshot_writer_->submit(snapshot_configs_, load_snapshot());
+        scheduled_configs_ = snapshot_configs_;
     }
 
     void store_snapshot(std::shared_ptr<IndexSnapshot> snapshot) {
@@ -4334,6 +4353,7 @@ private:
     std::thread storage_thread_;
     std::unique_ptr<gallery_cache::SnapshotWriter> snapshot_writer_;
     uint64_t snapshot_ticket_ = 0;
+    std::shared_ptr<const ServerConfigs> scheduled_configs_;
     std::string current_analyzer_fingerprint_;
     detail::TagQueue tag_queue_;
     // Accessed only by the tagging worker; queue/analyses use refresh_mutex_.
@@ -4352,6 +4372,9 @@ private:
     }
 
     detail::ScanJournal scan_journal_;
+    // Content scans finished, published or not. Tests wait on it because
+    // unchanged scans leave the generation alone.
+    std::atomic<uint64_t> completed_scans_{0};
     std::function<void(std::string_view)> scan_observer_;
     std::atomic_bool cache_loading_{false};
     gallery_cache::SnapshotStore snapshots_;
@@ -4487,6 +4510,10 @@ namespace sung {
             set_initial_refresh_state(InitialRefreshState::failed);
             throw;
         }
+    }
+
+    uint64_t ImageIndex::completed_scans() const {
+        return impl_->completed_scans();
     }
 
     ImageIndexRefreshStats ImageIndex::refresh_date(

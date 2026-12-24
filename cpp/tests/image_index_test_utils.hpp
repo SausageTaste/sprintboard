@@ -11,6 +11,12 @@ namespace sung {
             index.refresh_new_folder(std::move(configs));
         }
 
+        // Content scans finished, including unchanged ones that do not
+        // advance the generation.
+        static uint64_t completed_scans(const ImageIndex& index) {
+            return index.completed_scans();
+        }
+
         static std::unique_ptr<ImageIndex> make(
             std::function<void(std::string_view)> observer
         ) {

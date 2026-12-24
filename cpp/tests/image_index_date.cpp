@@ -525,13 +525,11 @@ int main() {
             // Offline restoration with a closed database is covered by the
             // startup tests on every platform.
 #ifndef _WIN32
-            const auto generation = index.generation();
             fs::rename(scheduled_root, temp / "offline-scheduled");
             index.discover_folders(faster);
             index.refresh_folder(faster, sung::fromstr("test/visited"));
             require(
-                count(index, "test/visited") == 2 &&
-                    index.generation() > generation,
+                count(index, "test/visited") == 2,
                 "unavailable roots retain their cached contents during "
                 "discovery and visits"
             );
@@ -647,10 +645,13 @@ int main() {
             const auto active = sung::fromstr("test/active");
             const auto empty_page =
                 nlohmann::json{{"imageFiles", nlohmann::json::array()}};
-            auto generation = index.generation();
+            auto scans = sung::ImageIndexTestAccess::completed_scans(index);
             index.visit_page(active, empty_page);
             require(
-                eventually([&] { return index.generation() > generation; }),
+                eventually([&] {
+                    return sung::ImageIndexTestAccess::completed_scans(index) >
+                           scans;
+                }),
                 "initial shallow visit finishes"
             );
             // Give completion bookkeeping time to finish after publication.
@@ -673,10 +674,13 @@ int main() {
                 eventually([&] { return count(index, "test/active") == 2; }),
                 "a deferred visit runs automatically with its upgraded scope"
             );
-            generation = index.generation();
+            // The count updates just after publication. An extra queued scan
+            // would still run within the 2-second interval watched below.
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            scans = sung::ImageIndexTestAccess::completed_scans(index);
             std::this_thread::sleep_for(std::chrono::milliseconds(2300));
             require(
-                index.generation() == generation,
+                sung::ImageIndexTestAccess::completed_scans(index) == scans,
                 "duplicate requests do not leave extra queued scans"
             );
 
@@ -729,13 +733,17 @@ int main() {
                 sung::write_file(blocked, std::string{"unavailable"}),
                 "block the visited folder"
             );
-            const auto generation = index.generation();
+            const auto scans =
+                sung::ImageIndexTestAccess::completed_scans(index);
             index.visit_page(
                 sung::fromstr("test/blocked"),
                 nlohmann::json{{"imageFiles", nlohmann::json::array()}}
             );
             require(
-                eventually([&] { return index.generation() > generation; }),
+                eventually([&] {
+                    return sung::ImageIndexTestAccess::completed_scans(index) >
+                           scans;
+                }),
                 "the failed visit finishes"
             );
             fs::remove(blocked);

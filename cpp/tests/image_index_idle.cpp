@@ -46,18 +46,22 @@ int main() {
         configs->cache_dir_ = sung::tostr(temp / "cache");
         configs->tagger_enabled_ = false;
 
-        std::atomic<int> storage_writes = 0;
+        std::atomic<int> storage_writes = 0, snapshot_writes = 0;
         // Closed before cleanup: Windows cannot delete open databases.
         auto index = sung::ImageIndexTestAccess::make([&](auto kind) {
             if (kind == "storage-write")
                 ++storage_writes;
+            if (kind == "snapshot-write")
+                ++snapshot_writes;
         });
         index->refresh(configs);
         const auto visited = sung::fromstr("test/2026-11-07");
 
-        // Scoped scans wait for their persistence attempt, so any batch
-        // they enqueue has been written when they return.
+        // Scans wait for their persistence attempt and snapshot save, so
+        // any work they cause has run when they return.
         const auto writes = storage_writes.load();
+        const auto saves = snapshot_writes.load();
+        const auto generation = index->generation();
         index->refresh_date(configs, "2026-11-07");
         index->refresh_folder(configs, visited);
         index->refresh_folder(configs, visited, true);
@@ -65,12 +69,39 @@ int main() {
             storage_writes == writes,
             "unchanged scoped scans do not enqueue storage batches"
         );
+        index->refresh(configs);
+        require(
+            index->generation() == generation && snapshot_writes == saves,
+            "unchanged scans keep the generation and saved snapshot"
+        );
+
+        // The saved snapshot records the bindings of the configuration.
+        const auto reloaded = std::make_shared<sung::ServerConfigs>(*configs);
+        index->refresh_date(reloaded, "2026-11-07");
+        require(
+            snapshot_writes == saves + 1,
+            "a new configuration saves the snapshot once"
+        );
+        index->refresh_date(reloaded, "2026-11-07");
+        require(
+            snapshot_writes == saves + 1,
+            "the reloaded configuration does not save again"
+        );
 
         fs::copy_file(fixture, dated / "new.avif");
-        index->refresh_date(configs, "2026-11-07");
+        const auto before_new = index->generation();
+        index->refresh_date(reloaded, "2026-11-07");
         require(
-            storage_writes > writes,
-            "a scoped scan with a new image persists it"
+            storage_writes > writes && index->generation() > before_new,
+            "a scoped scan with a new image persists and publishes it"
+        );
+
+        fs::remove(root / "archive" / "archive.avif");
+        const auto before_removal = index->generation();
+        index->refresh_folder(reloaded, sung::fromstr("test/archive"));
+        require(
+            index->generation() > before_removal,
+            "a visit that finds a removed image publishes it"
         );
         index.reset();
 

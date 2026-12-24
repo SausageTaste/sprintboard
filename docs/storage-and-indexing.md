@@ -140,6 +140,14 @@ current. Explicit refresh calls wait outside the index lock for their persistenc
 attempt. All workers still share disk and CPU capacity. A large visit can delay other queued visits,
 but a full scan, date scan, or discovery no longer occupies the visit worker.
 
+A content scan whose results match the current gallery publishes nothing: the
+index generation stays the same, the saved gallery is not rewritten, and the
+open gallery does not reload its pages. Recent-date and visit scans that find no
+changed or removed files also skip the storage worker. Repeated scans of an
+unchanged library therefore cost little beyond listing and checking files.
+A configuration reload still saves the gallery once, because the saved file
+records the bindings.
+
 Gallery snapshot encoding and atomic file replacement run on another worker,
 with one save in flight and only the newest pending generation retained. Failed
 saves retry with capped backoff; an older generation cannot overwrite a newer
@@ -175,7 +183,7 @@ paths are joined to it without per-record filesystem calls, which keeps loading
 fast on high-latency mounts such as WebDAV drives.
 The gallery polls every two seconds until ready (five seconds after failures).
 The status response also includes an index `generation`; the gallery checks it
-while open to pick up completed discovery and content scans. List requests use
+while open to pick up discovery and content scans that changed its results. List requests use
 `visit=0` for passive result refreshes and otherwise queue visited folders.
 Responses retain `indexGeneration` and `unscannedFolderCount` for compatibility.
 The latter counts discovered folders whose contents have not yet been scanned;

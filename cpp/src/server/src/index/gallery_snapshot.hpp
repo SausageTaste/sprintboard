@@ -29,6 +29,8 @@ namespace sung::gallery_cache {
         int64_t tag_input_size_ = 0;
         int64_t tag_input_modified_time_ = 0;
         std::vector<std::string> tags_;
+
+        bool operator==(const IndexedFile&) const = default;
     };
 
     struct IndexedFolder {
@@ -37,6 +39,8 @@ namespace sung::gallery_cache {
         std::string path_;
         std::string parent_path_;
         int64_t sort_time_ns_ = 0;
+
+        bool operator==(const IndexedFolder&) const = default;
     };
 
     struct IndexSnapshot {
@@ -48,6 +52,16 @@ namespace sung::gallery_cache {
         std::unordered_map<std::string, TagAnalysisRecord> tag_analyses_;
     };
 
+    // Everything browsing and the saved snapshot expose, ignoring the
+    // generation. Scans whose result matches need not publish.
+    inline bool same_browsing_state(
+        const IndexSnapshot& a, const IndexSnapshot& b
+    ) {
+        return a.files_ == b.files_ && a.folders_ == b.folders_ &&
+               a.namespaces_ == b.namespaces_ &&
+               a.namespace_sort_times_ == b.namespace_sort_times_ &&
+               a.tag_analyses_ == b.tag_analyses_;
+    }
 
     // This is a disposable browsing cache, never an authority for tag or
     // encoder work. Loading it must not touch individual library paths.

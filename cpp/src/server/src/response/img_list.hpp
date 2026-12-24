@@ -34,6 +34,8 @@ namespace sung {
             int width_ = 0;
             int height_ = 0;
             int64_t sort_time_ns_ = 0;
+
+            bool operator==(const FileInfo&) const = default;
         };
 
     public:
