@@ -35,6 +35,22 @@ target_link_libraries(
     httplib::httplib OpenSSL::Crypto sprintboard_img TBB::tbb unofficial::sqlite3::sqlite3
 )
 
+add_executable(
+    ${PROJECT_NAME}_test_image_index_idle
+    image_index_idle.cpp
+    ../src/server/src/index/image_index.cpp
+    ../src/server/src/response/img_list.cpp
+    ../src/server/src/tag_analysis.cpp
+    ../src/server/src/tagger_client.cpp
+)
+add_test(NAME ${PROJECT_NAME}_test_image_index_idle COMMAND ${PROJECT_NAME}_test_image_index_idle)
+set_target_properties(${PROJECT_NAME}_test_image_index_idle PROPERTIES FOLDER "${PROJECT_NAME}/test")
+target_include_directories(${PROJECT_NAME}_test_image_index_idle PRIVATE ../src/server/src)
+target_link_libraries(
+    ${PROJECT_NAME}_test_image_index_idle
+    httplib::httplib OpenSSL::Crypto sprintboard_img TBB::tbb unofficial::sqlite3::sqlite3
+)
+
 add_executable(${PROJECT_NAME}_test_log log.cpp)
 add_test(NAME ${PROJECT_NAME}_test_log COMMAND ${PROJECT_NAME}_test_log)
 set_target_properties(${PROJECT_NAME}_test_log PROPERTIES FOLDER "${PROJECT_NAME}/test")

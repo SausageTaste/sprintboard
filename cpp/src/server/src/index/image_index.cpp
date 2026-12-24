@@ -1963,6 +1963,11 @@ public:
     ) {
         if (!snapshot_configs_)
             return 0;
+        // Scoped scans that changed nothing have nothing to write. Waiting
+        // on the latest batch still orders callers after earlier writes;
+        // failed batches retry on their own.
+        if (changed.empty() && removed.empty() && !reconcile)
+            return storage_sequence_;
         StorageBatch batch;
         batch.reconcile_ = reconcile;
         for (const auto& item : changed)
